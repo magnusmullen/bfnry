@@ -21,20 +21,29 @@ test("uses a persistent guest player when no authenticated user is available", a
   assert.doesNotMatch(game, /Sign in required/);
 });
 
-test("renders a bare-bones account and odd-or-even interface", async () => {
-  const [arcade, css] = await Promise.all([
+test("homepage offers all three games, the Pulse and account controls", async () => {
+  const [arcade, pulsePage] = await Promise.all([
     readFile(new URL("app/Arcade.tsx", root), "utf8"),
-    readFile(new URL("app/globals.css", root), "utf8"),
+    readFile(new URL("app/pulse/page.tsx", root), "utf8"),
   ]);
 
-  assert.match(arcade, /Loading player\.\.\./);
-  assert.match(arcade, /Try again/);
-  assert.match(arcade, /type="radio"/);
-  assert.match(arcade, /value="odd"/);
-  assert.match(arcade, /value="even"/);
-  assert.match(arcade, /Game error:/);
-  assert.doesNotMatch(arcade, /account-pill|orb-one|roadmap|className=/);
-  assert.doesNotMatch(css, /\{[^}]*:[^}]*\}/);
+  for (const game of ["slots", "blackjack", "odd"]) {
+    assert.ok(arcade.includes(`aria-selected={game === "${game}"}`), `${game} needs a tab`);
+  }
+  assert.match(arcade, /<BlackjackTable /);
+  assert.match(arcade, /type="radio" name="choice" value="odd"/);
+  assert.match(arcade, /type="radio" name="choice" value="even"/);
+  assert.match(arcade, /<Link href="\/pulse">Pulse<\/Link>/);
+  assert.match(pulsePage, /<Pulse \/>/);
+  assert.match(arcade, /<AccountControl me=\{account\} \/>/);
+});
+
+test("homepage reports account and game errors with a way to retry", async () => {
+  const arcade = await readFile(new URL("app/Arcade.tsx", root), "utf8");
+
+  assert.match(arcade, /\{accountError && <div className="message error" role="alert">/);
+  assert.match(arcade, /onClick=\{\(\) => void loadAccount\(\)\}>Try again/);
+  assert.match(arcade, /\{gameError && <p className="message error" role="alert">/);
 });
 
 test("defines promo-code rewards and repeatability", async () => {

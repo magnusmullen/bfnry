@@ -1,98 +1,138 @@
-# vinext-starter
+# BFNRY
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+The code behind [bfnry.com](https://bfnry.com): a small, just-for-fun arcade and
+social hub by Magnus, with a glossy Frutiger Aero look. Players bet a pretend
+currency called **Suds**. No real money is involved.
 
-## Prerequisites
+This file is the starting point for anyone (or any AI assistant) working on the
+site. Keep it current when you change how something works.
 
-- Node.js `>=22.13.0`
+## Read this first
 
-## Quick Start
+- **Pushing to `main` publishes the site.** bfnry.com has updated a minute or
+  two after each push. Do unfinished work on a branch, and get Magnus's OK
+  before pushing to `main`.
+- **Keep the style.** Glass panels, glossy gradients, bubbles, aqua and green,
+  rounded shapes, the M PLUS 1 font, and playful wording ("buffoons").
+- **Never send secrets to the browser.** The blackjack shoe order and the
+  dealer's hidden card stay on the server (`hideSecrets` in
+  `app/blackjack/engine.ts`).
+- **The live database has real accounts in it.** See [Database](#database)
+  before changing a table.
+
+## What's on the site
+
+| Page | What it does | Main file |
+| --- | --- | --- |
+| `/` | The arcade: Suds & Symbols (slots), Blackjack, Odd or Even | `app/Arcade.tsx` |
+| `/pulse` | The social hub: posts, comments and reactions | `app/social/Pulse.tsx` |
+
+**Guests** can play right away. They're remembered by a cookie and start with
+100 Suds.
+
+**Accounts** need only a username and password, no email. Signing up moves the
+guest's Suds and game history to the account. Forgotten passwords can't be
+reset. Profiles have a picture, a bio, Suds, win streaks and biggest wins.
+
+**Posts and comments** are text, a drawing or a photo; drawings and photos can
+have a caption. Guests can read but not post. Each person gets one reaction per
+post: cheeky, sneaky or freaky. Hovering over someone's picture fades in a
+short profile, and clicking it opens the full one.
+
+**Admins** can delete any post or comment, and ban or unban accounts. Bans hide
+everything the account posted and can be undone.
+
+## Running it
+
+Needs Node.js 22.13 or newer.
 
 ```bash
 npm install
-npm run dev
-npm run build
+npm run dev     # local site, with its own local database
+npm test        # builds the site, then runs every test in tests/
+npm run lint
 ```
 
-This starter does not use `wrangler.jsonc`.
+- The **Test funds** button appears only in local development.
+- Local data lives in `.wrangler/`, which Git ignores.
+- `npm run lint` reports two known `set-state-in-effect` errors, in `Arcade.tsx`
+  and `BlackjackTable.tsx`. Running `tsc` directly also complains about missing
+  Cloudflare types. Neither stops the build.
 
-## Included Shape
+## How it's built
 
-- edit site code under `app/`
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
+React 19 with Next.js-style routing, run by
+[vinext](https://github.com/cloudflare/vinext) on Cloudflare Workers, with a
+Cloudflare D1 (SQLite) database. `.openai/hosting.json` holds the hosting
+settings. There is no `wrangler.jsonc`.
 
-## Workspace Auth Headers
-
-OpenAI workspace sites can read the current user's email from
-`oai-authenticated-user-email`.
-
-SIWC-authenticated workspace sites may also receive
-`oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty
-`name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by
-`oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
-
-Treat the full name as optional and fall back to email when it is absent:
-
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
+```text
+app/
+  Arcade.tsx          Homepage, slots and Odd or Even
+  player.ts           Works out who is playing: account, ChatGPT user or guest
+  stats.ts            Win streaks and biggest wins
+  slots/, blackjack/  Game rules (engine.ts) and styles
+  music/playlist.ts   Songs for the jukebox (currently empty)
+  social/             Accounts, profiles, the Pulse, drawing pad, moderation
+    rules.ts          Limits and checks shared by browser and server
+    server.ts         Helpers for the social API routes
+    client.ts         Types, API calls and photo shrinking for the browser
+  api/                One folder per server route
+db/setup.ts           Creates the database tables
+tests/                Node's built-in test runner
 ```
 
-## Optional Dispatch-Owned ChatGPT Sign-In
+### Database
 
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs
-optional or required ChatGPT sign-in:
+- Tables are created by `CREATE TABLE IF NOT EXISTS` in `db/setup.ts` the first
+  time the database is needed. **Editing one of those statements does not change
+  a table that already exists** on the live site. Add a new table, or write a
+  careful `ALTER TABLE` step.
+- `db/schema.ts`, `db/index.ts` and `drizzle/` are left over from the starter
+  template. The site uses plain SQL through `env.DB`.
+- Game tables identify players by `player_email`. It's an internal key, such as
+  `guest-…@bfnry.local` or `user-…@bfnry.local`, and matches
+  `accounts.player_key`. ChatGPT sign-ins use a real email there, so never show
+  it publicly.
 
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send
-  anonymous visitors through Sign in with ChatGPT.
-- Use `chatGPTSignInPath(returnTo)` and `chatGPTSignOutPath(returnTo)` for
-  browser links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in
-  or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because
-  they depend on per-request identity headers.
+### Pictures
 
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the
-OAuth cookies, and identity header injection. Do not implement app routes for
-those reserved paths. Routes that do not import and call the helper remain
-anonymous-compatible.
+No file storage is set up (`r2` is `null`), so pictures are stored in the
+`images` table. The browser shrinks them first, which also strips location data.
+The server accepts PNG, JPEG or WebP up to 900 KB, and checks the actual bytes.
+A much busier site should move them to R2.
 
-SIWC establishes identity only; it does not prove workspace membership. Use the
-Sites hosting platform's access policy controls for workspace-wide restrictions,
-or enforce explicit server-side membership or allowlist checks.
+### Accounts and security
 
-Use SIWC for account pages, user-specific dashboards, saved records, and write
-actions tied to the current ChatGPT user. Leave public content anonymous.
+- Passwords are salted and hashed with PBKDF2. Its 100,000 rounds are the most
+  Cloudflare Workers allows.
+- Sessions last 90 days. The browser holds a random token in an HttpOnly cookie,
+  and the database stores only its hash.
+- Logins, sign-ups, posts and comments are rate limited.
 
-## Useful Commands
+### Admin code
 
-- `npm run dev`: start local development
-- `npm run build`: verify the vinext build output
-- `npm test`: build the starter and verify its rendered loading skeleton
-- `npm run db:generate`: generate Drizzle migrations after schema changes
+A signed-in person becomes an admin by entering the private admin code in the
+"Have a code?" box on the homepage. Only its SHA-256 hash is in this repo
+(`app/api/redeem/route.ts`). Magnus keeps the code itself, and a local copy may
+be in `.env.admin-code`, which Git ignores. Never commit, print or share it. To
+replace it, pick a long random lowercase code and update the hash. Existing
+admins stay admins; they're listed in the `admins` table.
 
-## Learn More
+## Adding a game
 
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+1. Put the rules in `app/<game>/engine.ts` and decide results on the server, in
+   `app/api/<game>/route.ts`.
+2. Call `recordRound(playerKey, game, net)` once per finished round, so streaks
+   and biggest wins work. Add the game to the `Game` type in `app/stats.ts`.
+3. Add its display name to `GAME_NAMES` in `app/social/client.ts`.
+4. Add a tab in `app/Arcade.tsx`, and tests for the rules.
+
+## Known gaps
+
+- No password reset, password change or account deletion.
+- No button to remove someone's admin access.
+- A banned person can sign up again under another username.
+- The jukebox is hidden by `.jukebox{display:none}` in `app/jukebox.css`. To
+  bring it back, add songs to `app/music/playlist.ts` and remove that rule (a
+  test in `tests/slots.test.mjs` may need updating too).
