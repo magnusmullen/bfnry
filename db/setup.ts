@@ -113,6 +113,25 @@ async function initialize() {
       kind TEXT NOT NULL,
       PRIMARY KEY (post_id, account_id)
     )`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS garden_players (
+      player_email TEXT PRIMARY KEY NOT NULL,
+      plots INTEGER DEFAULT 1 NOT NULL,
+      rev TEXT DEFAULT '' NOT NULL
+    )`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS garden_plants (
+      id TEXT PRIMARY KEY NOT NULL,
+      player_email TEXT NOT NULL,
+      species TEXT NOT NULL,
+      plot INTEGER,
+      waters INTEGER DEFAULT 0 NOT NULL,
+      thirsty_at INTEGER DEFAULT 0 NOT NULL,
+      grown_at INTEGER,
+      stored INTEGER DEFAULT 0 NOT NULL,
+      produced_at INTEGER DEFAULT 0 NOT NULL,
+      rev TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )`),
+    env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS garden_plants_plot ON garden_plants (player_email, plot)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS auth_attempts_key ON auth_attempts (attempt_key, created_at)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS posts_account ON posts (account_id, created_at)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS comments_post ON comments (post_id)"),

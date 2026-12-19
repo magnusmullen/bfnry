@@ -5,7 +5,7 @@ import { passwordProblem, usernameProblem } from "../../social/rules";
 import { handle, Problem } from "../../social/server";
 
 // Everything a guest has earned moves to their new account.
-const PLAYER_TABLES = ["game_results", "bonus_claims", "promo_claims", "promo_code_claims", "slot_results", "blackjack_sessions", "game_stats"];
+const PLAYER_TABLES = ["game_results", "bonus_claims", "promo_claims", "promo_code_claims", "slot_results", "blackjack_sessions", "game_stats", "garden_players", "garden_plants"];
 
 async function limitAttempts(key: string, max: number, minutes: number) {
   const now = Date.now();

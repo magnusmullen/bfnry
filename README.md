@@ -24,7 +24,7 @@ site. Keep it current when you change how something works.
 
 | Page | What it does | Main file |
 | --- | --- | --- |
-| `/` | The arcade: Suds & Symbols (slots), Blackjack, Odd or Even | `app/Arcade.tsx` |
+| `/` | The arcade: Suds & Symbols (slots), Bubble Garden, Blackjack, Odd or Even | `app/Arcade.tsx` |
 | `/pulse` | The social hub: posts, comments and reactions | `app/social/Pulse.tsx` |
 
 **Guests** can play right away. They're remembered by a cookie and start with
@@ -72,6 +72,7 @@ app/
   player.ts           Works out who is playing: account, ChatGPT user or guest
   stats.ts            Win streaks and biggest wins
   slots/, blackjack/  Game rules (engine.ts) and styles
+  garden/             Bubble Garden: rules, prices and timings (engine.ts), the plot UI (Garden.tsx)
   music/playlist.ts   Songs for the jukebox (currently empty)
   social/             Accounts, profiles, the Pulse, drawing pad, moderation
     rules.ts          Limits and checks shared by browser and server
@@ -118,6 +119,22 @@ A signed-in person becomes an admin by entering the private admin code in the
 be in `.env.admin-code`, which Git ignores. Never commit, print or share it. To
 replace it, pick a long random lowercase code and update the hash. Existing
 admins stay admins; they're listed in the `admins` table.
+
+## Bubble Garden
+
+Players buy seed packets (a random species, picked by weight in `SPECIES`),
+plant them in plots, and water them when they ask. Each watering pays a few
+Suds; after `WATERS_TO_GROW` waterings a plant grows up, pays more per watering
+and makes Suds over time until it's thirsty again or its bubble is full. All
+prices and timings are constants at the top of `app/garden/engine.ts`.
+
+- **Adding a plant:** put its art (transparent, about 420px wide, WebP) in
+  `public/garden/` and add an entry to `SPECIES`. A higher `weight` makes it
+  more common.
+- Plants live in `garden_plants` (`plot` is null while the seed is in the
+  pouch); owned plots are counted in `garden_players`. Each plant row has a
+  random `rev`, so two taps at once can't water or collect twice.
+- Unlike the other games, the garden doesn't call `recordRound`.
 
 ## Adding a game
 

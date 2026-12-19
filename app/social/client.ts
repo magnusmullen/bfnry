@@ -7,7 +7,7 @@ export type Post = Entry & { comments: number; reactions: Record<Reaction, numbe
 export type GameStats = { game: string; plays: number; wins: number; streak: number; bestStreak: number; biggestWin: number };
 export type PublicProfile = Person & { bio: string; canBan: boolean; joined: number; balance: number; posts: number; stats: GameStats[] };
 
-export const GAME_NAMES: Record<string, string> = { slots: "Suds & Symbols", blackjack: "Blackjack", odd: "Odd or Even" };
+export const GAME_NAMES: Record<string, string> = { slots: "Suds & Symbols", blackjack: "Blackjack", odd: "Odd or Even", garden: "Bubble Garden" };
 export const imageUrl = (id: string) => `/api/images/${id}`;
 export const errorText = (error: unknown) => error instanceof Error ? error.message : "Something popped. Try again.";
 

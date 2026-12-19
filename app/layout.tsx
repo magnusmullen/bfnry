@@ -6,6 +6,7 @@ import "./blackjack/animation.css";
 import "./blackjack/chips.css";
 import "./blackjack/large-table.css";
 import "./blackjack/table-effects.css";
+import "./garden/garden.css";
 import "./jukebox.css";
 import "./session.css";
 import "./globals.css";
