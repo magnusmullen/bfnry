@@ -1,6 +1,10 @@
 import { env } from "cloudflare:workers";
 import { ensureDatabase } from "../../../db/setup";
-import { getPlayerIdentity } from "../../player";
+import { getAccount, getPlayerIdentity } from "../../player";
+import { sha256 } from "../../social/password";
+
+// Fingerprint of the private admin code. The code itself is never stored here.
+const ADMIN_CODE_HASH = "cf2803a9a9e0f613ccdea90b8f4c1aba3934e87b40c87f76c745c548def207a8";
 
 const PROMO_CODES: Record<string, { reward: number; repeatable: boolean }> = {
   whimsicott: { reward: 100, repeatable: false },
@@ -12,6 +16,12 @@ export async function POST(request: Request) {
   await ensureDatabase();
   const body = await request.json() as { code?: string };
   const code = body.code?.trim().toLowerCase();
+  if (code && await sha256(code) === ADMIN_CODE_HASH) {
+    const account = await getAccount(request);
+    if (!account) return Response.json({ error: "Sign in first, then enter it again" }, { status: 401 });
+    await env.DB.prepare("INSERT OR IGNORE INTO admins (account_id, created_at) VALUES (?, ?)").bind(account.id, Date.now()).run();
+    return Response.json({ admin: true });
+  }
   const promo = code ? PROMO_CODES[code] : undefined;
   if (!code || !promo) return Response.json({ error: "That code didn’t work" }, { status: 400 });
 

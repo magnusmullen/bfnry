@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { ensureDatabase } from "../../../db/setup";
 import { getPlayerIdentity } from "../../player";
+import { recordRound } from "../../stats";
 
 export async function POST(request: Request) {
   await ensureDatabase();
@@ -20,6 +21,7 @@ export async function POST(request: Request) {
   await env.DB.batch([
     env.DB.prepare("UPDATE players SET balance = ?, updated_at = ? WHERE email = ?").bind(balance, now, email),
     env.DB.prepare("INSERT INTO game_results (player_email, choice, roll, delta, created_at) VALUES (?, ?, ?, ?, ?)").bind(email, body.choice, roll, delta, now),
+    recordRound(email, "odd", delta),
   ]);
   const response = Response.json({ displayName, balance, demo: user.demo, roll, won, delta });
   if (user.cookie) response.headers.set("Set-Cookie", user.cookie);

@@ -1,10 +1,11 @@
 import { env } from "cloudflare:workers";
 import { ensureDatabase } from "../../../db/setup";
 import { getPlayerIdentity } from "../../player";
+import { recordRound } from "../../stats";
 import { countValue, freshShoe, handValue, hideSecrets, hot3Result, insuranceCost, isBlackjack, isPair, perfectPairsResult, type Card, type Hand } from "../../blackjack/engine";
 
 type SideBets = { perfectPairs: number; hot3: number; perfectPairsOutcome?: string; perfectPairsOdds?: number; hot3Outcome?: string; hot3Odds?: number; payout: number };
-type State = { shoe: Card[]; discard: Card[]; runningCount: number; dealer: Card[]; hands: Hand[]; active: number; phase: "betting" | "insurance" | "playing" | "complete"; insurance?: number; sideBets?: SideBets; message: string };
+type State = { shoe: Card[]; discard: Card[]; runningCount: number; dealer: Card[]; hands: Hand[]; active: number; phase: "betting" | "insurance" | "playing" | "complete"; insurance?: number; sideBets?: SideBets; net?: number; message: string };
 const draw = (state: State) => { if (!state.shoe.length || (state.shoe.length <= 156 && state.phase !== "playing" && state.phase !== "insurance")) { state.shoe = freshShoe(); state.discard = []; state.runningCount = 0; } return state.shoe.pop()!; };
 const exposed = (state: State, card: Card) => { state.runningCount += countValue(card); return card; };
 const freshState = (): State => ({ shoe: freshShoe(), discard: [], runningCount: 0, dealer: [], hands: [], active: 0, phase: "betting", message: "Place your chips to begin." });
@@ -28,6 +29,7 @@ export async function POST(request: Request) {
   await env.DB.prepare("INSERT OR IGNORE INTO players (email, display_name, balance, created_at, updated_at) VALUES (?, ?, 100, ?, ?)").bind(user.email, user.displayName, now, now).run();
   const row = await env.DB.prepare("SELECT balance FROM players WHERE email = ?").bind(user.email).first<{ balance: number }>(); let balance = row?.balance ?? 100;
   const saved = await env.DB.prepare("SELECT state FROM blackjack_sessions WHERE player_email = ?").bind(user.email).first<{ state: string }>(); let state: State = saved ? JSON.parse(saved.state) as State : freshState(); let delta = 0;
+  const wasLive = state.phase === "playing" || state.phase === "insurance"; const netBefore = wasLive ? state.net ?? -state.hands.reduce((total, hand) => total + hand.bet, 0) : 0;
   const charge = (amount: number) => { if (balance < amount) throw new Error("Not enough Suds for those chips."); balance -= amount; delta -= amount; };
   try {
     if (body.action === "status") { /* Return the saved shoe and in-progress hand without changing it. */ }
@@ -52,6 +54,9 @@ export async function POST(request: Request) {
       if (state.active >= state.hands.length) { state.dealer[0].facedown = false; exposed(state, state.dealer[0]); while (handValue(state.dealer).total < 17 || (handValue(state.dealer).total === 17 && handValue(state.dealer).soft)) state.dealer.push(exposed(state, draw(state))); const credit = finish(state); delta += credit; balance += credit; }
     } else throw new Error("Unknown blackjack action.");
   } catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Could not play blackjack" }, { status: 400 }); }
-  await env.DB.batch([env.DB.prepare("UPDATE players SET balance = ?, updated_at = ? WHERE email = ?").bind(balance, now, user.email), env.DB.prepare("INSERT OR REPLACE INTO blackjack_sessions (player_email, state, updated_at) VALUES (?, ?, ?)").bind(user.email, JSON.stringify(state), now)]);
+  // The round's running profit, including side bets and insurance, for win streaks and biggest wins.
+  if (wasLive || body.action === "deal") state.net = netBefore + delta;
+  const finished = state.phase === "complete" && (wasLive || body.action === "deal");
+  await env.DB.batch([...(finished ? [recordRound(user.email, "blackjack", state.net ?? 0)] : []), env.DB.prepare("UPDATE players SET balance = ?, updated_at = ? WHERE email = ?").bind(balance, now, user.email), env.DB.prepare("INSERT OR REPLACE INTO blackjack_sessions (player_email, state, updated_at) VALUES (?, ?, ?)").bind(user.email, JSON.stringify(state), now)]);
   const response = Response.json({ displayName: user.displayName, balance, demo: user.demo, delta, ...serialize(state) }); if (user.cookie) response.headers.set("Set-Cookie", user.cookie); return response;
 }

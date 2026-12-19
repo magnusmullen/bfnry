@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { ensureDatabase } from "../../../db/setup";
 import { getPlayerIdentity } from "../../player";
+import { recordRound } from "../../stats";
 import { evaluateLuckyBonus, evaluateSlotGrid, symbolFromRandom, type SlotGrid } from "../../slots/engine";
 
 export async function POST(request: Request) {
@@ -24,6 +25,7 @@ export async function POST(request: Request) {
   await env.DB.batch([
     env.DB.prepare("UPDATE players SET balance = ?, updated_at = ? WHERE email = ? AND balance = ?").bind(balance, now, user.email, current.balance),
     env.DB.prepare("INSERT INTO slot_results (player_email, bet, payout, grid, created_at) VALUES (?, ?, ?, ?, ?)").bind(user.email, bet, payout, JSON.stringify(grid), now),
+    recordRound(user.email, "slots", delta),
   ]);
   const response = Response.json({ displayName: user.displayName, balance, demo: user.demo, grid, wins, luckyBonus, payout, delta, bet });
   if (user.cookie) response.headers.set("Set-Cookie", user.cookie);
