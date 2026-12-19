@@ -9,6 +9,14 @@ const suits: Suit[] = ["♠", "♥", "♦", "♣"];
 export const valueOf = (card: Card) => card.rank === "A" ? 11 : ["K", "Q", "J"].includes(card.rank) ? 10 : Number(card.rank);
 export function handValue(cards: Card[]) { let total = cards.reduce((sum, card) => sum + valueOf(card), 0); let aces = cards.filter((card) => card.rank === "A").length; while (total > 21 && aces) { total -= 10; aces--; } return { total, soft: aces > 0 }; }
 export function isBlackjack(cards: Card[]) { return cards.length === 2 && handValue(cards).total === 21; }
+// Suds are whole numbers, so an odd half rounds down.
+export const insuranceCost = (bet: number) => Math.floor(bet / 2);
+// Everything returned here reaches the browser: never include the shoe's order or an unrevealed hole card.
+export function hideSecrets<T extends { shoe: Card[]; discard: Card[]; dealer: Card[]; phase: string }>(state: T) {
+  const { shoe, discard, dealer, ...visible } = state;
+  const hiddenCard: Card = { rank: "A", suit: "♠", facedown: true };
+  return { ...visible, dealer: dealer.map((card, index) => index === 0 && state.phase !== "complete" ? hiddenCard : card), shoeCount: shoe.length, discardCount: discard.length };
+}
 export function isPair(cards: Card[]) { return cards.length === 2 && valueOf(cards[0]) === valueOf(cards[1]); }
 export function countValue(card: Card) { return ["2", "3", "4", "5", "6"].includes(card.rank) ? 1 : ["10", "J", "Q", "K", "A"].includes(card.rank) ? -1 : 0; }
 export type SideBetResult = { name: string; odds: number } | null;

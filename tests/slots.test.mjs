@@ -3,7 +3,31 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { getLuckyCallout, LUCKY_CALLOUTS } from "../app/slots/lucky-callouts.ts";
 import { evaluateLuckyBonus, evaluateSlotGrid, symbolFromRandom } from "../app/slots/engine.ts";
-import { hot3Result, perfectPairsResult } from "../app/blackjack/engine.ts";
+import { hideSecrets, hot3Result, insuranceCost, perfectPairsResult } from "../app/blackjack/engine.ts";
+
+test("blackjack never sends the shoe order or the hole card before the reveal", () => {
+  const state = { shoe: [{ rank: "9", suit: "♣" }], discard: [], dealer: [{ rank: "K", suit: "♥" }, { rank: "6", suit: "♦" }], phase: "playing" };
+  for (const phase of ["playing", "insurance"]) {
+    const visible = hideSecrets({ ...state, phase });
+    assert.equal("shoe" in visible, false);
+    assert.equal("discard" in visible, false);
+    assert.equal(visible.shoeCount, 1);
+    assert.equal(visible.dealer[0].facedown, true);
+    assert.doesNotMatch(JSON.stringify(visible), /K|♥|♣/);
+  }
+  assert.deepEqual(hideSecrets({ ...state, phase: "complete" }).dealer, state.dealer);
+});
+
+test("blackjack insurance always costs whole Suds", () => {
+  assert.equal(insuranceCost(5), 2);
+  assert.equal(insuranceCost(10), 5);
+  assert.equal(insuranceCost(25), 12);
+});
+
+test("test funds are limited to local development", async () => {
+  const route = await readFile(new URL("../app/api/test-funds/route.ts", import.meta.url), "utf8");
+  assert.match(route, /process\.env\.NODE_ENV !== "development"/);
+});
 
 test("blackjack side bets identify Perfect Pairs payout tiers", () => {
   assert.deepEqual(perfectPairsResult([{ rank: "8", suit: "♥" }, { rank: "8", suit: "♥" }]), { name: "Perfect pair", odds: 30 });

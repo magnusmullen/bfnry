@@ -3,6 +3,8 @@ import { ensureDatabase } from "../../../db/setup";
 import { getPlayerIdentity } from "../../player";
 
 export async function POST(request: Request) {
+  // Local development only: on the public site this would be unlimited free Suds.
+  if (process.env.NODE_ENV !== "development") return Response.json({ error: "Not found" }, { status: 404 });
   await ensureDatabase();
   const body = await request.json() as { amount?: number };
   const amount = Number(body.amount);
