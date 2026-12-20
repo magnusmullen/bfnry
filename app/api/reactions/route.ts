@@ -13,7 +13,7 @@ export async function POST(request: Request) {
     if (body.kind === null) await env.DB.prepare("DELETE FROM reactions WHERE post_id = ? AND account_id = ?").bind(postId, account.id).run();
     else await env.DB.prepare("INSERT OR REPLACE INTO reactions (post_id, account_id, kind) VALUES (?, ?, ?)").bind(postId, account.id, body.kind as string).run();
     const rows = await env.DB.prepare("SELECT kind, COUNT(*) AS total FROM reactions WHERE post_id = ? AND account_id NOT IN (SELECT account_id FROM bans) GROUP BY kind").bind(postId).all<{ kind: Reaction; total: number }>();
-    const reactions = { cheeky: 0, sneaky: 0, freaky: 0 };
+    const reactions = { cheeky: 0, sneaky: 0, freaky: 0, creepy: 0 };
     for (const row of rows.results) reactions[row.kind] = row.total;
     return Response.json({ reactions, mine: body.kind });
   });

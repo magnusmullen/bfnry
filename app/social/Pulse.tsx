@@ -8,7 +8,7 @@ import { Composer } from "./Composer";
 import { PersonIcon } from "./People";
 import { COMMENT_LIMIT, POST_LIMIT, REACTIONS, type Reaction } from "./rules";
 
-const FACES: Record<Reaction, string> = { cheeky: "😜", sneaky: "🦝", freaky: "👽" };
+const FACES: Record<Reaction, string> = { cheeky: "😜", sneaky: "🦝", freaky: "👽", creepy: "🕷️" };
 
 function DeleteButton({ what, onDelete }: { what: string; onDelete: () => Promise<void> }) {
   const [state, setState] = useState<"idle" | "sure" | "busy" | "failed">("idle");

@@ -36,7 +36,7 @@ reset. Profiles have a picture, a bio, Suds, win streaks and biggest wins.
 
 **Posts and comments** are text, a drawing or a photo; drawings and photos can
 have a caption. Guests can read but not post. Each person gets one reaction per
-post: cheeky, sneaky or freaky. Hovering over someone's picture fades in a
+post: cheeky, sneaky, freaky or creepy. Hovering over someone's picture fades in a
 short profile, and clicking it opens the full one.
 
 **Admins** can delete any post or comment, and ban or unban accounts. Bans hide

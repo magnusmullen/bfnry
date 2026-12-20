@@ -1,5 +1,5 @@
 // Limits and checks shared by the browser and the server.
-export const REACTIONS = ["cheeky", "sneaky", "freaky"] as const;
+export const REACTIONS = ["cheeky", "sneaky", "freaky", "creepy"] as const;
 export type Reaction = (typeof REACTIONS)[number];
 export const KINDS = ["text", "drawing", "photo"] as const;
 export type Kind = (typeof KINDS)[number];

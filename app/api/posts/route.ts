@@ -4,7 +4,7 @@ import { POST_LIMIT } from "../../social/rules";
 import { handle, limitRate, Problem, readContent, readForm, readId, requireAccount, saveImage } from "../../social/server";
 
 const PAGE = 15;
-type Row = { id: number; kind: string; body: string; image: string | null; createdAt: number; username: string; avatar: string | null; own: number; comments: number; cheeky: number; sneaky: number; freaky: number; mine: string | null };
+type Row = { id: number; kind: string; body: string; image: string | null; createdAt: number; username: string; avatar: string | null; own: number; comments: number; cheeky: number; sneaky: number; freaky: number; creepy: number; mine: string | null };
 
 async function loadPosts(viewer: Account | null, filter: string, value: number, limit: number) {
   const rows = await env.DB.prepare(`SELECT p.id, p.kind, p.body, p.image_id AS image, p.created_at AS createdAt, a.username, a.avatar_id AS avatar, p.account_id = ?1 AS own,
@@ -12,9 +12,10 @@ async function loadPosts(viewer: Account | null, filter: string, value: number, 
       (SELECT COUNT(*) FROM reactions WHERE post_id = p.id AND kind = 'cheeky' AND account_id NOT IN (SELECT account_id FROM bans)) AS cheeky,
       (SELECT COUNT(*) FROM reactions WHERE post_id = p.id AND kind = 'sneaky' AND account_id NOT IN (SELECT account_id FROM bans)) AS sneaky,
       (SELECT COUNT(*) FROM reactions WHERE post_id = p.id AND kind = 'freaky' AND account_id NOT IN (SELECT account_id FROM bans)) AS freaky,
+      (SELECT COUNT(*) FROM reactions WHERE post_id = p.id AND kind = 'creepy' AND account_id NOT IN (SELECT account_id FROM bans)) AS creepy,
       (SELECT kind FROM reactions WHERE post_id = p.id AND account_id = ?1) AS mine
     FROM posts p JOIN accounts a ON a.id = p.account_id WHERE p.account_id NOT IN (SELECT account_id FROM bans) AND ${filter} ORDER BY p.id DESC LIMIT ?3`).bind(viewer?.id ?? "", value, limit).all<Row>();
-  return rows.results.map(({ username, avatar, cheeky, sneaky, freaky, own, ...post }) => ({ ...post, canDelete: Boolean(own) || Boolean(viewer?.admin), author: { username, avatar }, reactions: { cheeky, sneaky, freaky } }));
+  return rows.results.map(({ username, avatar, cheeky, sneaky, freaky, creepy, own, ...post }) => ({ ...post, canDelete: Boolean(own) || Boolean(viewer?.admin), author: { username, avatar }, reactions: { cheeky, sneaky, freaky, creepy } }));
 }
 
 export async function GET(request: Request) {
