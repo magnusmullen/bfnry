@@ -130,7 +130,9 @@ prices and timings are constants at the top of `app/garden/engine.ts`.
 
 - **Adding a plant:** put its art (transparent, about 420px wide, WebP) in
   `public/garden/` and add an entry to `SPECIES`. A higher `weight` makes it
-  more common.
+  more common. Each species sets how fast it makes Suds once grown
+  (`produceEveryMs`) and what a grown watering pays (`waterReward`). Today:
+  Bubble Daisy (Common, weight 3) and Jelly Raspberry (Uncommon, weight 1).
 - Plants live in `garden_plants` (`plot` is null while the seed is in the
   pouch); owned plots are counted in `garden_players`. Each plant row has a
   random `rev`, so two taps at once can't water or collect twice.

@@ -46,6 +46,17 @@ test("grown plants make Suds over time, stop when thirsty, and cap out", () => {
   assert.equal(settle(plant, 5 * PRODUCE_EVERY_MS).stored, 1);
 });
 
+test("uncommon plants make a little more than common ones", () => {
+  const daisy = SPECIES.find((species) => species.id === "bubble-daisy");
+  const raspberry = SPECIES.find((species) => species.id === "jelly-raspberry");
+  assert.equal(raspberry.rarity, "Uncommon");
+  assert.ok(raspberry.weight < daisy.weight, "rarer than the daisy");
+  assert.ok(raspberry.produceEveryMs < daisy.produceEveryMs && raspberry.waterReward > daisy.waterReward);
+  const grownRaspberry = planted({ species: "jelly-raspberry", grownAt: 0, thirstyAt: Infinity });
+  assert.equal(settle(grownRaspberry, 6 * 60_000).stored, 4);
+  assert.equal(water(grownRaspberry, Infinity, 0).reward, raspberry.waterReward);
+});
+
 test("the garden route keeps Suds changes on the server and moves with new accounts", async () => {
   const [route, auth] = await Promise.all([
     readFile(new URL("../app/api/garden/route.ts", import.meta.url), "utf8"),

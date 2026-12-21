@@ -1,11 +1,14 @@
 // Rules for Bubble Garden. Everything here is plain data and maths so the
 // server and the tests share it; the server is the only one that changes Suds.
 
-export type Species = { id: string; name: string; image: string; weight: number; rarity: "Common" | "Rare" | "Legendary" };
+export type Rarity = "Common" | "Uncommon" | "Rare" | "Legendary";
+/** `produceEveryMs` and `waterReward` are for grown plants; sprouts all pay the same. */
+export type Species = { id: string; name: string; image: string; weight: number; rarity: Rarity; produceEveryMs: number; waterReward: number };
 
 /** Seed packets pick from this list by weight. Add a species with its art in public/garden/. */
 export const SPECIES: readonly Species[] = [
-  { id: "bubble-daisy", name: "Bubble Daisy", image: "/garden/bubble-daisy.webp", weight: 1, rarity: "Common" },
+  { id: "bubble-daisy", name: "Bubble Daisy", image: "/garden/bubble-daisy.webp", weight: 3, rarity: "Common", produceEveryMs: 2 * 60_000, waterReward: 8 },
+  { id: "jelly-raspberry", name: "Jelly Raspberry", image: "/garden/jelly-raspberry.webp", weight: 1, rarity: "Uncommon", produceEveryMs: 90_000, waterReward: 10 },
 ];
 
 export const SEED_PRICE = 40;
@@ -14,8 +17,8 @@ export const MAX_POUCH = 6;
 /** Waterings a sprout needs, each time it asks, before it grows up. */
 export const WATERS_TO_GROW = 5;
 export const SPROUT_WATER_REWARD = 3;
+/** What a grown Common plant pays per watering and how often it makes a Sud. */
 export const GROWN_WATER_REWARD = 8;
-/** Grown plants make 1 Sud this often while they aren't thirsty… */
 export const PRODUCE_EVERY_MS = 2 * 60_000;
 /** …and hold at most this many before someone collects them. */
 export const STORE_CAP = 30;
@@ -66,10 +69,11 @@ export function settle(plant: Plant, now: number): Plant {
   if (plant.grownAt === null || plant.plot === null) return plant;
   const until = Math.min(now, plant.thirstyAt);
   if (until <= plant.producedAt) return plant;
-  const made = Math.floor((until - plant.producedAt) / PRODUCE_EVERY_MS);
+  const every = speciesById(plant.species).produceEveryMs;
+  const made = Math.floor((until - plant.producedAt) / every);
   const stored = Math.min(STORE_CAP, plant.stored + made);
   // A full plant doesn't keep a backlog: the clock restarts once it empties.
-  const producedAt = stored >= STORE_CAP ? until : plant.producedAt + made * PRODUCE_EVERY_MS;
+  const producedAt = stored >= STORE_CAP ? until : plant.producedAt + made * every;
   return { ...plant, stored, producedAt };
 }
 
@@ -92,7 +96,7 @@ export function water(plant: Plant, now: number, random: number): WaterResult | 
       // Production restarts from the watering, so thirsty time never counts.
       producedAt: grown ? now : settled.producedAt,
     },
-    reward: wasGrown ? GROWN_WATER_REWARD : SPROUT_WATER_REWARD,
+    reward: wasGrown ? speciesById(plant.species).waterReward : SPROUT_WATER_REWARD,
     grewUp,
   };
 }

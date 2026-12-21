@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { GROWN_WATER_REWARD, PRODUCE_EVERY_MS, SPROUT_WATER_REWARD, STORE_CAP, WATERS_TO_GROW, speciesById } from "./engine";
+import { SPECIES, SPROUT_WATER_REWARD, STORE_CAP, WATERS_TO_GROW, speciesById } from "./engine";
 
 type Profile = { displayName: string; balance: number; demo: boolean };
 type GardenPlant = { id: string; species: string; plot: number | null; waters: number; grownAt: number | null; stored: number; thirsty: boolean };
@@ -165,7 +165,7 @@ export function Garden({ onProfile }: { onProfile: (profile: Profile) => void })
     <div className="seed-shop">
       <div className="seed-pouch" aria-label="Seed pouch">
         <small>SEED POUCH · {pouch.length}/{garden.maxPouch}</small>
-        <div>{pouch.length ? pouch.map((seed) => { const species = speciesById(seed.species); return <button className={`seed-packet ${selected === seed.id ? "selected" : ""}`} key={seed.id} type="button" onClick={() => setSelected(seed.id)} aria-pressed={selected === seed.id}><img src={species.image} alt="" /><span>{species.name}</span></button>; }) : <p>Empty. Buy a packet to see what you get!</p>}</div>
+        <div>{pouch.length ? pouch.map((seed) => { const species = speciesById(seed.species); return <button className={`seed-packet ${selected === seed.id ? "selected" : ""}`} key={seed.id} type="button" onClick={() => setSelected(seed.id)} aria-pressed={selected === seed.id}><img src={species.image} alt="" /><span>{species.name}</span><small className={`rarity ${species.rarity.toLowerCase()}`}>{species.rarity}</small></button>; }) : <p>Empty. Buy a packet to see what you get!</p>}</div>
       </div>
       <button className="roll seed-buy" type="button" disabled={busy || garden.balance < garden.seedPrice || pouchFull} onClick={() => void buySeed()}><span>{pouchFull ? "Pouch is full" : `Seed packet · ${garden.seedPrice} Suds`}</span><b>✿</b></button>
     </div>
@@ -173,11 +173,17 @@ export function Garden({ onProfile }: { onProfile: (profile: Profile) => void })
     {error && <p className="message error" role="alert">{error}</p>}
 
     {revealed && createPortal(<div className="seed-reveal" key={reveal.key} role="dialog" aria-label="You got a new plant">
-      <small>YOU GOT A</small><img src={revealed.image} alt="" /><strong>{revealed.name}</strong><span>{revealed.rarity}</span>
+      <small>YOU GOT A</small><img src={revealed.image} alt="" /><strong>{revealed.name}</strong><span className={`rarity ${revealed.rarity.toLowerCase()}`}>{revealed.rarity}</span>
       <button type="button" onClick={() => setReveal(null)}>Yay!</button>
     </div>, document.body)}
   </div>;
 
 }
 
-export const GARDEN_RULES = { SPROUT_WATER_REWARD, GROWN_WATER_REWARD, PRODUCE_MINUTES: PRODUCE_EVERY_MS / 60_000, WATERS_TO_GROW };
+const range = (values: number[]) => { const low = Math.min(...values), high = Math.max(...values); return low === high ? `${low}` : `${low}–${high}`; };
+/** Summaries for the intro panel, covering every species. */
+export const GARDEN_RULES = {
+  SPROUT_WATER_REWARD, WATERS_TO_GROW,
+  GROWN_WATER_REWARD: range(SPECIES.map((species) => species.waterReward)),
+  PRODUCE_MINUTES: range(SPECIES.map((species) => species.produceEveryMs / 60_000)),
+};

@@ -34,3 +34,5 @@
 @media(prefers-reduced-motion:reduce){.plant-bounce,.thirst-bubble,.suds-bubble,.garden-plot.empty.ready,.seed-reveal img{animation:none}}
 @media(max-width:800px){.garden-space{grid-template-columns:1fr}}
 @media(max-width:520px){.garden-stage{padding:16px 10px}.garden-bed{gap:6px;padding:6px;border-radius:19px}.garden-plot{border-radius:15px}.thirst-bubble{width:38px;height:38px;top:-6px;right:-4px}.thirst-bubble span{font-size:14px}.thirst-bubble small{display:none}.suds-bubble{min-width:32px;height:32px;font-size:10px}.plant-label strong{font-size:8px}.seed-shop{grid-template-columns:1fr}}
+.seed-packet small.rarity{padding:1px 5px;border-radius:6px;background:#65cdd9;color:white;font-size:6px;letter-spacing:.5px;text-transform:uppercase}
+.rarity.uncommon{background:linear-gradient(#ff8fb1,#e8456f)!important}.rarity.rare{background:linear-gradient(#a98bff,#6c4fe0)!important}.rarity.legendary{background:linear-gradient(#ffd75e,#f0a020)!important}
