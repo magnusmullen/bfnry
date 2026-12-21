@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { getLuckyCallout, LUCKY_CALLOUTS } from "../app/slots/lucky-callouts.ts";
-import { evaluateLuckyBonus, evaluateSlotGrid, PAYTABLE, SYMBOL_WEIGHT_TOTAL, SYMBOL_WEIGHTS, symbolFromRandom } from "../app/slots/engine.ts";
+import { evaluateScatter, evaluateSlotGrid, LINE_SYMBOLS, MAX_FREE_SPINS, PAYTABLE, playBaseSpin, playFreeSpin, REEL_WEIGHTS, SCATTER_AWARDS, startBonusRound, symbolFromRandom } from "../app/slots/engine.ts";
 import { hideSecrets, hot3Result, insuranceCost, perfectPairsResult } from "../app/blackjack/engine.ts";
 
 test("blackjack never sends the shoe order or the hole card before the reveal", () => {
@@ -41,142 +41,175 @@ test("blackjack Hot 3 recognizes the highest eligible hand", () => {
   assert.deepEqual(hot3Result([{ rank: "10", suit: "♣" }, { rank: "8", suit: "♥" }, { rank: "A", suit: "♦" }]), { name: "Total 19", odds: 1 });
 });
 
-test("LUCKY substitutes for the best regular symbol on a payline", () => {
-  const grid = [
-    ["A", "LUCKY", "A", "K", "Q"],
-    ["10", "J", "Q", "K", "A"],
-    ["K", "Q", "J", "10", "K"],
-  ];
+const machineFile = new URL("../app/slots/SlotMachine.tsx", import.meta.url);
+const gridOf = (...rows) => rows.map((row) => row.split(" "));
 
+test("LUCKY substitutes for the best line symbol on a payline", () => {
+  const grid = gridOf("A LUCKY A K Q", "10 J Q K A", "K Q J 10 K");
   const win = evaluateSlotGrid(grid, 20).find(({ line }) => line === 2);
-  assert.deepEqual(win && { symbol: win.symbol, count: win.count, payout: win.payout }, { symbol: "A", count: 3, payout: 12 });
+  assert.deepEqual(win && { symbol: win.symbol, count: win.count, payout: win.payout }, { symbol: "A", count: 3, payout: 20 });
 });
 
-test("LUCKY is not wild on the first or last reel", () => {
-  const grid = [
-    ["LUCKY", "A", "A", "K", "Q"],
-    ["10", "J", "Q", "K", "A"],
-    ["K", "Q", "J", "10", "K"],
-  ];
-  assert.equal(evaluateSlotGrid(grid, 20).find(({ line }) => line === 2), undefined);
-
-  grid[0] = ["A", "A", "A", "A", "LUCKY"];
-  const win = evaluateSlotGrid(grid, 20).find(({ line }) => line === 2);
-  assert.deepEqual(win && { symbol: win.symbol, count: win.count }, { symbol: "A", count: 4 });
+test("the Aero Disc and Bubble Note are the top line symbols", () => {
+  assert.deepEqual(LINE_SYMBOLS.slice(0, 2), ["DISC", "NOTE"]);
+  for (const count of [3, 4, 5]) {
+    assert.ok(PAYTABLE.DISC[count] > PAYTABLE.NOTE[count]);
+    assert.ok(PAYTABLE.NOTE[count] > PAYTABLE.A[count]);
+  }
+  const win = evaluateSlotGrid(gridOf("DISC DISC LUCKY DISC DISC", "10 J Q K A", "K Q J 10 K"), 10).find(({ line }) => line === 2);
+  assert.deepEqual(win && { symbol: win.symbol, count: win.count, payout: win.payout }, { symbol: "DISC", count: 5, payout: 1500 });
 });
 
-test("symbols land in proportion to their weights", () => {
-  const samples = Array.from({ length: SYMBOL_WEIGHT_TOTAL * 10 }, (_, random) => symbolFromRandom(random));
-  for (const [symbol, weight] of Object.entries(SYMBOL_WEIGHTS)) {
-    assert.equal(samples.filter((shown) => shown === symbol).length, weight * 10, symbol);
+test("LUCKY only lands on the middle three reels and SCATTER never makes a line", () => {
+  for (const mode of ["base", "free"]) {
+    assert.equal(REEL_WEIGHTS[mode][0].LUCKY, 0);
+    assert.equal(REEL_WEIGHTS[mode][4].LUCKY, 0);
+    for (const reel of [1, 2, 3]) assert.ok(REEL_WEIGHTS[mode][reel].LUCKY > 0);
+  }
+  assert.ok(REEL_WEIGHTS.free[2].LUCKY > REEL_WEIGHTS.base[2].LUCKY);
+  assert.equal(evaluateSlotGrid(gridOf("SCATTER SCATTER SCATTER SCATTER SCATTER", "10 J Q K A", "K Q J 10 K"), 10).find(({ line }) => line === 2), undefined);
+});
+
+test("symbols land in proportion to their reel weights", () => {
+  for (const reel of [0, 2]) {
+    const weights = REEL_WEIGHTS.base[reel];
+    const total = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
+    const samples = Array.from({ length: total * 4 }, (_, random) => symbolFromRandom(random, reel));
+    for (const [symbol, weight] of Object.entries(weights)) assert.equal(samples.filter((shown) => shown === symbol).length, weight * 4, `${symbol} on reel ${reel}`);
   }
 });
 
-test("every payline payout is a whole number of Suds at every bet", () => {
+test("every payout is a whole number of Suds at every bet", () => {
+  const multipliers = [...Object.values(PAYTABLE).flatMap((pays) => Object.values(pays)), ...Object.values(SCATTER_AWARDS).map(({ multiplier }) => multiplier)];
   for (const bet of [5, 10, 15, 50, 95, 100]) {
-    for (const pays of Object.values(PAYTABLE)) {
-      for (const multiplier of Object.values(pays)) assert.ok(Math.abs(bet * multiplier - Math.round(bet * multiplier)) < 1e-9, `${bet} × ${multiplier}`);
-    }
+    for (const multiplier of multipliers) assert.ok(Math.abs(bet * multiplier - Math.round(bet * multiplier)) < 1e-9, `${bet} × ${multiplier}`);
   }
 });
 
-test("slots pay back a little under 100% over many spins", () => {
-  let seed = 20261220;
-  const next = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed; };
-  const spins = 200000;
-  const bet = 100;
-  let paid = 0;
-  for (let spin = 0; spin < spins; spin++) {
-    const grid = Array.from({ length: 3 }, () => Array.from({ length: 5 }, () => symbolFromRandom(next())));
-    paid += evaluateSlotGrid(grid, bet).reduce((sum, win) => sum + win.payout, 0) + (evaluateLuckyBonus(grid, bet)?.payout ?? 0);
-  }
-  const payback = paid / (spins * bet);
-  assert.ok(payback > .92 && payback < 1.02, `payback was ${(payback * 100).toFixed(1)}%`);
-});
-
-test("Lucky bonuses escalate at three, four, and five symbols", () => {
-  const gridWith = (count) => {
+test("3, 4 and 5+ scatters anywhere start bigger Bubble Baths", () => {
+  const withScatters = (count) => {
     const symbols = Array(15).fill("10");
-    symbols.fill("LUCKY", 0, count);
+    for (let i = 0; i < count; i++) symbols[i * 3] = "SCATTER";
     return [symbols.slice(0, 5), symbols.slice(5, 10), symbols.slice(10, 15)];
   };
+  assert.equal(evaluateScatter(withScatters(2), 10), null);
+  assert.deepEqual(evaluateScatter(withScatters(3), 10), { count: 3, spins: 8, multiplier: 2, payout: 20, tier: "BUBBLE BATH" });
+  assert.deepEqual(evaluateScatter(withScatters(4), 10), { count: 4, spins: 12, multiplier: 10, payout: 100, tier: "SUPER BUBBLE BATH" });
+  assert.deepEqual(evaluateScatter(withScatters(5), 10), { count: 5, spins: 20, multiplier: 50, payout: 500, tier: "BUFFOON BUBBLE BATH" });
+});
 
-  assert.deepEqual(evaluateLuckyBonus(gridWith(3), 10), { count: 3, tier: "BIG BONUS", multiplier: 15, payout: 150 });
-  assert.deepEqual(evaluateLuckyBonus(gridWith(4), 10), { count: 4, tier: "SUPER BONUS", multiplier: 100, payout: 1000 });
-  assert.deepEqual(evaluateLuckyBonus(gridWith(5), 10), { count: 5, tier: "BUFFOON BONUS", multiplier: 500, payout: 5000 });
+test("Luckies stick for the rest of a Bubble Bath and the round counts down", () => {
+  let round = startBonusRound(10, { count: 3, spins: 2, multiplier: 2, payout: 20, tier: "BUBBLE BATH" });
+  // Find random numbers that land a Lucky in the middle cell.
+  const luckyRandom = Array.from({ length: 2000 }, (_, random) => random).find((random) => symbolFromRandom(random, 2, "free") === "LUCKY");
+  const tenRandom = Array.from({ length: 2000 }, (_, random) => random).find((random) => symbolFromRandom(random, 2, "free") === "10");
+  const first = Array(15).fill(tenRandom); first[7] = luckyRandom;
+  let spin = playFreeSpin(first, round);
+  assert.deepEqual(spin.newSticky, ["1-2"]);
+  assert.deepEqual(spin.round.sticky, ["1-2"]);
+  assert.equal(spin.round.spinsLeft, 1);
+  round = spin.round;
+  spin = playFreeSpin(Array(15).fill(tenRandom), round);
+  assert.equal(spin.grid[1][2], "LUCKY");
+  assert.deepEqual(spin.newSticky, []);
+  assert.equal(spin.round.spinsLeft, 0);
+  assert.equal(spin.round.totalWon, round.totalWon + spin.payout);
+});
+
+test("retriggers add spins but a round never passes the free-spin cap", () => {
+  const scatterRandom = Array.from({ length: 2000 }, (_, random) => random).find((random) => symbolFromRandom(random, 0, "free") === "SCATTER");
+  const randoms = Array(15).fill(scatterRandom);
+  const fresh = { bet: 10, spinsLeft: 5, spinsPlayed: 3, totalWon: 0, sticky: [], tier: "BUBBLE BATH" };
+  assert.equal(playFreeSpin(randoms, fresh).round.spinsLeft, 5 - 1 + SCATTER_AWARDS[5].spins);
+  const nearCap = { ...fresh, spinsLeft: 2, spinsPlayed: MAX_FREE_SPINS - 4 };
+  const capped = playFreeSpin(randoms, nearCap);
+  assert.equal(capped.extraSpins, 2);
+  assert.equal(capped.round.spinsPlayed + capped.round.spinsLeft, MAX_FREE_SPINS);
+});
+
+test("slots pay back a little under 100% over many spins, free spins included", () => {
+  let seed = 20261220;
+  const next = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed; };
+  const randoms = () => Array.from({ length: 15 }, next);
+  const spins = 300000;
+  const bet = 100;
+  let paid = 0;
+  for (let i = 0; i < spins; i++) {
+    const spin = playBaseSpin(randoms(), bet);
+    paid += spin.payout;
+    let round = spin.bonus;
+    while (round && round.spinsLeft > 0) {
+      const free = playFreeSpin(randoms(), round);
+      paid += free.payout;
+      round = free.round;
+    }
+  }
+  const payback = paid / (spins * bet);
+  assert.ok(payback > .9 && payback < 1.02, `payback was ${(payback * 100).toFixed(1)}%`);
+});
+
+test("free spins are claimed on the server before they pay", async () => {
+  const [route, setup, auth] = await Promise.all([
+    readFile(new URL("../app/api/slots/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/setup.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/auth/route.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(setup, /CREATE TABLE IF NOT EXISTS slot_bonus_rounds/);
+  assert.match(auth, /"slot_bonus_rounds"/);
+  assert.match(route, /WHERE player_email = \? AND state = \?/);
+  assert.match(route, /if \(!claim\.meta\.changes\) return reply/);
+  assert.match(route, /Finish your free spins first/);
 });
 
 test("bet controls use explicit mobile-safe buttons and functional updates", async () => {
-  const arcade = await readFile(new URL("../app/Arcade.tsx", import.meta.url), "utf8");
-  assert.match(arcade, /type="button" onClick=\{\(\) => \{ setBet\(\(current\) => Math\.max\(5, current - 5\)\)/);
-  assert.match(arcade, /type="button" onClick=\{\(\) => \{ setBet\(\(current\) => Math\.min\(100, current \+ 5\)\)/);
-  assert.match(arcade, /new AudioContextClass\(\)/);
+  const machine = await readFile(machineFile, "utf8");
+  assert.match(machine, /type="button" onClick=\{\(\) => \{ setBet\(\(current\) => Math\.max\(5, current - 5\)\)/);
+  assert.match(machine, /type="button" onClick=\{\(\) => \{ setBet\(\(current\) => Math\.min\(100, current \+ 5\)\)/);
+  assert.match(machine, /new AudioContextClass\(\)/);
 });
 
-test("Lucky tiles trigger a landing effect when their reel locks", async () => {
-  const [arcade, css] = await Promise.all([
-    readFile(new URL("../app/Arcade.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/slots/slots.css", import.meta.url), "utf8"),
-  ]);
-  assert.match(arcade, /playLuckyHit\(luckyNumber\)/);
-  assert.match(arcade, /new Audio\("\/sfx\/lucky\.mp3\?v=2"\)/);
-  assert.match(arcade, /audio\.playbackRate = Math\.min\(1\.35/);
-  assert.match(arcade, /luckyCountRef\.current \+= landedLuckies\.length/);
-  assert.match(arcade, /lucky-float-callout/);
-  assert.match(css, /@keyframes lucky-impact/);
-  assert.match(css, /@keyframes lucky-ring/);
+test("the paytable shows every symbol's pay at the current bet", async () => {
+  const [machine, arcade] = await Promise.all([readFile(machineFile, "utf8"), readFile(new URL("../app/Arcade.tsx", import.meta.url), "utf8")]);
+  assert.match(machine, /aria-label="Open paytable"/);
+  assert.match(machine, /role="dialog" aria-modal="true"/);
+  assert.match(machine, /LINE_SYMBOLS\.map\(\(symbol\) =>/);
+  assert.match(machine, /event\.key === "Escape"/);
+  assert.match(arcade, /<SlotMachine profile=\{profile\} onProfile=\{setProfile\} \/>/);
+});
+
+test("Scatter landings build suspense and the board reacts", async () => {
+  const [machine, css] = await Promise.all([readFile(machineFile, "utf8"), readFile(new URL("../app/slots/slots.css", import.meta.url), "utf8")]);
+  assert.match(machine, /new Audio\("\/sfx\/lucky\.mp3\?v=2"\)/);
+  assert.match(machine, /audio\.playbackRate = Math\.min\(1\.35/);
+  assert.match(machine, /scatterCountRef\.current \+= landedScatters\.length/);
+  assert.match(machine, /if \(count >= 2\) shout\(getLuckyCallout\(count\), count\)/);
+  assert.match(machine, /scatterCountRef\.current >= 2 \? 1100 : 180/);
+  assert.match(machine, /Hold your breath…/);
+  assert.match(machine, /machine\.width \* \(\.2 \+ Math\.random\(\) \* \.6\)/);
+  assert.match(machine, /setLandings\(\{\}\); setPlaying\(false\)/);
   assert.match(css, /@keyframes lucky-screen-flash/);
-  assert.match(css, /@keyframes lucky-word-punch/);
-  assert.match(css, /\.slot-cell\.lucky-landed\{transform:none;animation-name:lucky-cell-glow\}/);
-  assert.match(arcade, /<span className="slot-art"><img/);
-  assert.match(css, /\.slot-art\{position:absolute;inset:0;[^}]*overflow:hidden\}/);
-  assert.match(css, /\.spinning \.slot-cell\.lucky-landed \.slot-art img\{animation:lucky-symbol-pop/);
-  assert.match(arcade, /setLuckyLandings\(\{\}\); setPlaying\(false\)/);
-  assert.doesNotMatch(css, /prefers-reduced-motion/);
-});
-
-test("Lucky landings pause later reels and two Luckies add suspense", async () => {
-  const [arcade, css] = await Promise.all([
-    readFile(new URL("../app/Arcade.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/slots/slots.css", import.meta.url), "utf8"),
-  ]);
-  assert.match(arcade, /luckyCountRef\.current >= 2 \? 1100 : 180/);
-  assert.match(arcade, /playSuspenseSound\(luckyCountRef\.current, suspenseDelay\)/);
-  assert.match(arcade, /await new Promise\(\(resolve\) => window\.setTimeout\(resolve, suspenseDelay\)\)/);
-  assert.match(arcade, /Hold your breath…/);
   assert.match(css, /@keyframes suspense-machine-pulse/);
+  assert.match(css, /\.lucky-float-callout\{position:fixed;z-index:25;/);
+  assert.match(css, /\.slot-cell\.lucky-landed\{transform:none;animation-name:lucky-cell-glow\}/);
+  assert.match(css, /\.slot-art\{position:absolute;inset:0;[^}]*overflow:hidden\}/);
 });
 
-test("big wins get tiered celebrations and small wins stay quiet", async () => {
-  const [arcade, css] = await Promise.all([
-    readFile(new URL("../app/Arcade.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/slots/slots.css", import.meta.url), "utf8"),
-  ]);
-  assert.match(arcade, /tier: "buffoon", atLeast: 75/);
-  assert.match(arcade, /tier: "mega", atLeast: 25/);
-  assert.match(arcade, /tier: "big", atLeast: 10/);
-  assert.match(arcade, /return payout < bet \? "small" : "win";/);
-  assert.match(arcade, /className=\{`big-win big-win-\$\{bigWin\.tier\}`\}/);
-  assert.match(arcade, /<CountUp value=\{bigWin\.payout\}/);
+test("big wins and Bubble Baths get full-machine celebrations, small wins stay quiet", async () => {
+  const [machine, css] = await Promise.all([readFile(machineFile, "utf8"), readFile(new URL("../app/slots/slots.css", import.meta.url), "utf8")]);
+  assert.match(machine, /tier: "buffoon", atLeast: 75/);
+  assert.match(machine, /tier: "mega", atLeast: 25/);
+  assert.match(machine, /tier: "big", atLeast: 10/);
+  assert.match(machine, /return payout < bet \? "small" : "win";/);
+  assert.match(machine, /kind: "bonus-intro"/);
+  assert.match(machine, /kind: "bonus-outro"/);
+  assert.match(machine, /<CountUp value=\{overlay\.amount\}/);
   assert.match(css, /\.slot-cell\.win-cell\{/);
   assert.match(css, /\.slot-cell\.dim-cell\{/);
+  assert.match(css, /\.slot-cell\.sticky\{/);
   assert.match(css, /@keyframes big-win-bubble/);
 });
 
-test("Lucky art is enlarged and each landing gets a varied floating message", async () => {
-  const [arcade, css] = await Promise.all([
-    readFile(new URL("../app/Arcade.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/slots/slots.css", import.meta.url), "utf8"),
-  ]);
-  assert.match(arcade, /machine\.width \* \(\.2 \+ Math\.random\(\) \* \.6\)/);
-  assert.match(arcade, /getLuckyCallout\(level\)/);
-  assert.match(arcade, /if \(level < 2\) return \[\];/);
-  assert.match(css, /\.lucky-float-callout\{position:fixed;z-index:25;/);
-  assert.match(css, /\.slot-cell\.lucky img\{[^}]*transform:scale\(1\.08\)/);
-  assert.match(css, /@keyframes lucky-callout-float/);
-});
-
-test("each Lucky sequence position has its own editable phrase list", () => {
+test("each Scatter sequence position has its own editable phrase list", () => {
   assert.equal(LUCKY_CALLOUTS.length, 5);
   LUCKY_CALLOUTS.forEach((phrases) => assert.ok(phrases.length >= 3));
   assert.equal(getLuckyCallout(1, () => 0), LUCKY_CALLOUTS[0][0]);
@@ -184,16 +217,13 @@ test("each Lucky sequence position has its own editable phrase list", () => {
   assert.equal(getLuckyCallout(99, () => 0), LUCKY_CALLOUTS[4][0]);
 });
 
-test("Lucky effects are loaded and the baseline reels spin more deliberately", async () => {
-  const [layout, arcade] = await Promise.all([
-    readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../app/Arcade.tsx", import.meta.url), "utf8"),
-  ]);
+test("slot styles are loaded, the reels keep their rhythm and the new art is served", async () => {
+  const [layout, machine] = await Promise.all([readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"), readFile(machineFile, "utf8")]);
   assert.match(layout, /import "\.\/slots\/slots\.css";[\s\S]*import "\.\/globals\.css";/);
-  assert.match(arcade, /}, 92\)/);
-  assert.match(arcade, /Math\.max\(0, 760 - \(Date\.now\(\) - startedAt\)\)/);
-  assert.match(arcade, /reel === 0 \? 170 : 260/);
-  assert.match(arcade, /LUCKY" \? "\?v=4"/);
+  assert.match(machine, /}, 92\)/);
+  assert.match(machine, /reel === 0 \? 170 : free \? 200 : 260/);
+  assert.match(machine, /LUCKY" \? "\?v=4"/);
+  for (const art of ["DISC", "NOTE", "SCATTER"]) await readFile(new URL(`../public/slots/${art}.webp`, import.meta.url));
 });
 
 test("jukebox has an empty-library state and editable local playlist", async () => {
@@ -215,12 +245,14 @@ test("jukebox has an empty-library state and editable local playlist", async () 
 });
 
 test("slot and ambient effects always animate regardless of motion preferences", async () => {
-  const [arcade, slotsCss, globalCss] = await Promise.all([
+  const [machine, arcade, slotsCss, globalCss] = await Promise.all([
+    readFile(new URL("../app/slots/SlotMachine.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/Arcade.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/slots/slots.css", import.meta.url), "utf8"),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
   ]);
   assert.doesNotMatch(arcade, /prefers-reduced-motion|reducedMotion/);
+  assert.doesNotMatch(machine, /prefers-reduced-motion|reducedMotion/);
   assert.doesNotMatch(slotsCss, /prefers-reduced-motion/);
   assert.doesNotMatch(globalCss, /prefers-reduced-motion/);
 });

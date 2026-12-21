@@ -68,10 +68,11 @@ settings. There is no `wrangler.jsonc`.
 
 ```text
 app/
-  Arcade.tsx          Homepage, slots and Odd or Even
+  Arcade.tsx          Homepage, game tabs and Odd or Even
   player.ts           Works out who is playing: account, ChatGPT user or guest
   stats.ts            Win streaks and biggest wins
   slots/, blackjack/  Game rules (engine.ts) and styles
+  slots/SlotMachine.tsx  The slot machine, its Bubble Bath free spins and paytable
   garden/             Bubble Garden: rules, prices and timings (engine.ts), the plot UI (Garden.tsx)
   music/playlist.ts   Songs for the jukebox (currently empty)
   social/             Accounts, profiles, the Pulse, drawing pad, moderation
@@ -80,6 +81,7 @@ app/
     client.ts         Types, API calls and photo shrinking for the browser
   api/                One folder per server route
 db/setup.ts           Creates the database tables
+scripts/slots-payback.mjs  Simulates the slots; run it after changing their odds
 tests/                Node's built-in test runner
 ```
 
@@ -95,6 +97,9 @@ tests/                Node's built-in test runner
   `guest-…@bfnry.local` or `user-…@bfnry.local`, and matches
   `accounts.player_key`. ChatGPT sign-ins use a real email there, so never show
   it publicly.
+- An unfinished Bubble Bath (slots free spins) is kept in `slot_bonus_rounds`, one
+  row per player, so it survives a reload. Each free spin is claimed there before
+  it pays.
 
 ### Pictures
 
