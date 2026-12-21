@@ -9,7 +9,7 @@ export type SlotGrid = SlotSymbol[][];
 export type SpinMode = "base" | "free";
 
 export const SYMBOL_NAMES: Record<SlotSymbol, string> = {
-  DISC: "Aero Disc", NOTE: "Bubble Note", A: "A", K: "K", Q: "Q", J: "J", "10": "10", LUCKY: "Lucky", SCATTER: "Scatter",
+  DISC: "Aero Disc", NOTE: "Bubble Isle", A: "A", K: "K", Q: "Q", J: "J", "10": "10", LUCKY: "Lucky", SCATTER: "Scatter",
 };
 
 // How often each symbol lands on each reel, as weights. LUCKY only lands on the middle three reels,

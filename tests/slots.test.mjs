@@ -50,7 +50,7 @@ test("LUCKY substitutes for the best line symbol on a payline", () => {
   assert.deepEqual(win && { symbol: win.symbol, count: win.count, payout: win.payout }, { symbol: "A", count: 3, payout: 20 });
 });
 
-test("the Aero Disc and Bubble Note are the top line symbols", () => {
+test("the Aero Disc and Bubble Isle are the top line symbols", () => {
   assert.deepEqual(LINE_SYMBOLS.slice(0, 2), ["DISC", "NOTE"]);
   for (const count of [3, 4, 5]) {
     assert.ok(PAYTABLE.DISC[count] > PAYTABLE.NOTE[count]);
