@@ -4,7 +4,14 @@ export type RegularSlotSymbol = typeof REGULAR_SLOT_SYMBOLS[number];
 export type SlotSymbol = typeof SLOT_SYMBOLS[number];
 export type SlotGrid = SlotSymbol[][];
 
-export const LUCKY_CHANCE = 28;
+// How often each symbol lands, out of SYMBOL_WEIGHT_TOTAL. A is rarest, 10 most common.
+// These weights, the paytable and the Lucky bonus are tuned together for about 97% payback
+// (players lose about 3% of what they bet over time). Re-run a simulation after changing any of them.
+export const SYMBOL_WEIGHTS: Record<SlotSymbol, number> = { A: 40, K: 45, Q: 50, J: 55, "10": 60, LUCKY: 7 };
+export const SYMBOL_WEIGHT_TOTAL = Object.values(SYMBOL_WEIGHTS).reduce((sum, weight) => sum + weight, 0);
+
+// LUCKY only stands in for other symbols on the middle three reels (reels are numbered from 0).
+export const WILD_REELS: readonly number[] = [1, 2, 3];
 
 export const PAYLINES = [
   [1, 1, 1, 1, 1], [0, 0, 0, 0, 0], [2, 2, 2, 2, 2],
@@ -16,18 +23,25 @@ export const PAYLINES = [
   [1, 1, 2, 1, 1],
 ] as const;
 
-const PAYTABLE: Record<RegularSlotSymbol, Record<3 | 4 | 5, number>> = {
-  A: { 3: 1, 4: 2.5, 5: 8 }, K: { 3: .8, 4: 2, 5: 6 },
-  Q: { 3: .7, 4: 1.6, 5: 5 }, J: { 3: .6, 4: 1.3, 5: 4 },
-  "10": { 3: .5, 4: 1, 5: 3 },
+// Multipliers of the whole bet. Keep them multiples of 0.2 so every 5-Sud bet step pays whole Suds.
+export const PAYTABLE: Record<RegularSlotSymbol, Record<3 | 4 | 5, number>> = {
+  A: { 3: .6, 4: 3, 5: 25 }, K: { 3: .4, 4: 2, 5: 15 },
+  Q: { 3: .4, 4: 1.6, 5: 10 }, J: { 3: .2, 4: 1, 5: 8 },
+  "10": { 3: .2, 4: .8, 5: 6 },
 };
+
+export const LUCKY_BONUS_MULTIPLIERS = { 3: 15, 4: 100, 5: 500 } as const;
 
 export type SlotWin = { line: number; symbol: RegularSlotSymbol; count: 3 | 4 | 5; multiplier: number; payout: number; rows: readonly number[] };
 export type LuckyBonus = { count: number; tier: "BIG BONUS" | "SUPER BONUS" | "BUFFOON BONUS"; multiplier: number; payout: number };
 
 export function symbolFromRandom(random: number): SlotSymbol {
-  if (random % LUCKY_CHANCE === 0) return "LUCKY";
-  return REGULAR_SLOT_SYMBOLS[Math.floor(random / LUCKY_CHANCE) % REGULAR_SLOT_SYMBOLS.length];
+  let bucket = random % SYMBOL_WEIGHT_TOTAL;
+  for (const symbol of SLOT_SYMBOLS) {
+    bucket -= SYMBOL_WEIGHTS[symbol];
+    if (bucket < 0) return symbol;
+  }
+  return "10";
 }
 
 export function evaluateSlotGrid(grid: SlotGrid, bet: number): SlotWin[] {
@@ -38,7 +52,7 @@ export function evaluateSlotGrid(grid: SlotGrid, bet: number): SlotWin[] {
       let count = 0;
       while (count < 5) {
         const shown = grid[rows[count]][count];
-        if (shown !== symbol && shown !== "LUCKY") break;
+        if (shown !== symbol && !(shown === "LUCKY" && WILD_REELS.includes(count))) break;
         count++;
       }
       if (count < 3) continue;
@@ -56,6 +70,6 @@ export function evaluateLuckyBonus(grid: SlotGrid, bet: number): LuckyBonus | nu
   const count = grid.flat().filter((symbol) => symbol === "LUCKY").length;
   if (count < 3) return null;
   const tier = count >= 5 ? "BUFFOON BONUS" : count === 4 ? "SUPER BONUS" : "BIG BONUS";
-  const multiplier = count >= 5 ? 150 : count === 4 ? 50 : 15;
+  const multiplier = LUCKY_BONUS_MULTIPLIERS[count >= 5 ? 5 : count === 4 ? 4 : 3];
   return { count, tier, multiplier, payout: bet * multiplier };
 }

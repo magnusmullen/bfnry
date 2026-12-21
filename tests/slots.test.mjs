@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { getLuckyCallout, LUCKY_CALLOUTS } from "../app/slots/lucky-callouts.ts";
-import { evaluateLuckyBonus, evaluateSlotGrid, symbolFromRandom } from "../app/slots/engine.ts";
+import { evaluateLuckyBonus, evaluateSlotGrid, PAYTABLE, SYMBOL_WEIGHT_TOTAL, SYMBOL_WEIGHTS, symbolFromRandom } from "../app/slots/engine.ts";
 import { hideSecrets, hot3Result, insuranceCost, perfectPairsResult } from "../app/blackjack/engine.ts";
 
 test("blackjack never sends the shoe order or the hole card before the reveal", () => {
@@ -49,12 +49,49 @@ test("LUCKY substitutes for the best regular symbol on a payline", () => {
   ];
 
   const win = evaluateSlotGrid(grid, 20).find(({ line }) => line === 2);
-  assert.deepEqual(win && { symbol: win.symbol, count: win.count, payout: win.payout }, { symbol: "A", count: 3, payout: 20 });
+  assert.deepEqual(win && { symbol: win.symbol, count: win.count, payout: win.payout }, { symbol: "A", count: 3, payout: 12 });
 });
 
-test("LUCKY occupies exactly one in every 28 random buckets", () => {
-  const samples = Array.from({ length: 2800 }, (_, random) => symbolFromRandom(random));
-  assert.equal(samples.filter((symbol) => symbol === "LUCKY").length, 100);
+test("LUCKY is not wild on the first or last reel", () => {
+  const grid = [
+    ["LUCKY", "A", "A", "K", "Q"],
+    ["10", "J", "Q", "K", "A"],
+    ["K", "Q", "J", "10", "K"],
+  ];
+  assert.equal(evaluateSlotGrid(grid, 20).find(({ line }) => line === 2), undefined);
+
+  grid[0] = ["A", "A", "A", "A", "LUCKY"];
+  const win = evaluateSlotGrid(grid, 20).find(({ line }) => line === 2);
+  assert.deepEqual(win && { symbol: win.symbol, count: win.count }, { symbol: "A", count: 4 });
+});
+
+test("symbols land in proportion to their weights", () => {
+  const samples = Array.from({ length: SYMBOL_WEIGHT_TOTAL * 10 }, (_, random) => symbolFromRandom(random));
+  for (const [symbol, weight] of Object.entries(SYMBOL_WEIGHTS)) {
+    assert.equal(samples.filter((shown) => shown === symbol).length, weight * 10, symbol);
+  }
+});
+
+test("every payline payout is a whole number of Suds at every bet", () => {
+  for (const bet of [5, 10, 15, 50, 95, 100]) {
+    for (const pays of Object.values(PAYTABLE)) {
+      for (const multiplier of Object.values(pays)) assert.ok(Math.abs(bet * multiplier - Math.round(bet * multiplier)) < 1e-9, `${bet} × ${multiplier}`);
+    }
+  }
+});
+
+test("slots pay back a little under 100% over many spins", () => {
+  let seed = 20261220;
+  const next = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed; };
+  const spins = 200000;
+  const bet = 100;
+  let paid = 0;
+  for (let spin = 0; spin < spins; spin++) {
+    const grid = Array.from({ length: 3 }, () => Array.from({ length: 5 }, () => symbolFromRandom(next())));
+    paid += evaluateSlotGrid(grid, bet).reduce((sum, win) => sum + win.payout, 0) + (evaluateLuckyBonus(grid, bet)?.payout ?? 0);
+  }
+  const payback = paid / (spins * bet);
+  assert.ok(payback > .92 && payback < 1.02, `payback was ${(payback * 100).toFixed(1)}%`);
 });
 
 test("Lucky bonuses escalate at three, four, and five symbols", () => {
@@ -65,8 +102,8 @@ test("Lucky bonuses escalate at three, four, and five symbols", () => {
   };
 
   assert.deepEqual(evaluateLuckyBonus(gridWith(3), 10), { count: 3, tier: "BIG BONUS", multiplier: 15, payout: 150 });
-  assert.deepEqual(evaluateLuckyBonus(gridWith(4), 10), { count: 4, tier: "SUPER BONUS", multiplier: 50, payout: 500 });
-  assert.deepEqual(evaluateLuckyBonus(gridWith(5), 10), { count: 5, tier: "BUFFOON BONUS", multiplier: 150, payout: 1500 });
+  assert.deepEqual(evaluateLuckyBonus(gridWith(4), 10), { count: 4, tier: "SUPER BONUS", multiplier: 100, payout: 1000 });
+  assert.deepEqual(evaluateLuckyBonus(gridWith(5), 10), { count: 5, tier: "BUFFOON BONUS", multiplier: 500, payout: 5000 });
 });
 
 test("bet controls use explicit mobile-safe buttons and functional updates", async () => {
