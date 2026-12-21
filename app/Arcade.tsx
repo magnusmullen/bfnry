@@ -17,6 +17,38 @@ type LuckyCallout = { id: number; message: string; x: number; y: number; rotatio
 const START_GRID: SlotGrid = [["A", "K", "Q", "J", "10"], ["Q", "J", "10", "A", "K"], ["10", "A", "K", "Q", "J"]];
 const LINE_COLORS = ["#ffe06f", "#ff8fa7", "#80f0dd", "#9db7ff", "#f7a9ff"];
 
+// How a spin's result is celebrated. "small" pays back less than the bet, so it stays quiet.
+type WinTier = "none" | "small" | "win" | "big" | "mega" | "buffoon";
+type BigWin = { token: number; tier: "big" | "mega" | "buffoon"; title: string; payout: number; duration: number; bubbles: number; subtitle: string };
+const BIG_WIN_TIERS = [
+  { tier: "buffoon", atLeast: 75, title: "ABSOLUTE BUFFOONERY!", duration: 4600, bubbles: 36 },
+  { tier: "mega", atLeast: 25, title: "MEGA SUDS!", duration: 3600, bubbles: 24 },
+  { tier: "big", atLeast: 10, title: "BIG SPLASH!", duration: 2800, bubbles: 14 },
+] as const;
+
+function winTier(payout: number, bet: number): WinTier {
+  if (!payout) return "none";
+  const big = BIG_WIN_TIERS.find(({ atLeast }) => payout >= bet * atLeast);
+  if (big) return big.tier;
+  return payout < bet ? "small" : "win";
+}
+
+function CountUp({ value, duration }: { value: number; duration: number }) {
+  const [shown, setShown] = useState(0);
+  useEffect(() => {
+    let frame = 0;
+    const startedAt = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - startedAt) / duration);
+      setShown(Math.round(value * (1 - Math.pow(1 - progress, 3))));
+      if (progress < 1) frame = window.requestAnimationFrame(tick);
+    };
+    frame = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frame);
+  }, [value, duration]);
+  return <>{shown}</>;
+}
+
 async function readJson<T>(response: Response): Promise<T> {
   const body = await response.json() as T & { error?: string };
   if (!response.ok) throw new Error(body.error ?? "Request failed");
@@ -84,6 +116,9 @@ export function Arcade() {
   const audioContextRef = useRef<AudioContext | null>(null);
   const luckyCountRef = useRef(0);
   const luckyCalloutIdRef = useRef(0);
+  const machineRef = useRef<HTMLDivElement>(null);
+  const bigWinTimerRef = useRef(0);
+  const [bigWin, setBigWin] = useState<BigWin | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [account, setAccount] = useState<Me | null>(null);
   const [sessionStartBalance, setSessionStartBalance] = useState<number | null>(null);
@@ -129,11 +164,20 @@ export function Arcade() {
   }
 
   function playResultSound(result: SlotsResult) {
-    if (result.luckyBonus) {
-      const notes = result.luckyBonus.count >= 5 ? [392, 523, 659, 784, 1047] : result.luckyBonus.count === 4 ? [392, 523, 659, 880] : [392, 523, 784];
-      notes.forEach((frequency, index) => playTone(frequency, .24, index * .1, "triangle", .065));
-    } else if (result.payout > 0) {
+    const tier = winTier(result.payout, result.bet);
+    if (tier === "big" || tier === "mega" || tier === "buffoon") {
+      // A rising run, then a held chord that gets longer and fuller with each tier.
+      const run = tier === "buffoon" ? [392, 494, 587, 659, 784, 880, 988, 1175] : tier === "mega" ? [392, 523, 659, 784, 1047, 1175] : [392, 523, 659, 784];
+      run.forEach((frequency, index) => playTone(frequency, .2, index * .085, "triangle", .06));
+      const chordAt = run.length * .085 + .05;
+      const chord = tier === "buffoon" ? [523, 659, 784, 1047, 1319] : tier === "mega" ? [523, 659, 784, 1047] : [523, 659, 784];
+      const hold = tier === "buffoon" ? 1.8 : tier === "mega" ? 1.2 : .7;
+      chord.forEach((frequency) => playTone(frequency, hold, chordAt, "sine", .045));
+      if (tier !== "big") chord.forEach((frequency) => playTone(frequency * 2, hold * .6, chordAt + .3, "triangle", .02));
+    } else if (tier === "win") {
       [523, 659, 784].forEach((frequency, index) => playTone(frequency, .15, index * .08, "sine", .05));
+    } else if (tier === "small") {
+      playTone(659, .1, 0, "sine", .03);
     } else {
       playTone(180, .18, 0, "triangle", .035);
     }
@@ -141,7 +185,7 @@ export function Arcade() {
 
   function playLuckyHit(luckyNumber: number) {
     const audio = new Audio("/sfx/lucky.mp3?v=2");
-    audio.volume = .82;
+    audio.volume = luckyNumber === 1 ? .45 : .82;
     audio.playbackRate = Math.min(1.35, 1 + (luckyNumber - 1) * .07);
     void audio.play().catch(() => undefined);
   }
@@ -168,6 +212,8 @@ export function Arcade() {
   useEffect(() => { void loadAccount(); }, [loadAccount]);
   useEffect(() => { if (!sessionStartedAt) return; const timer = window.setInterval(() => setSessionSeconds(Math.floor((Date.now() - sessionStartedAt) / 1000)), 1000); return () => window.clearInterval(timer); }, [sessionStartedAt]);
 
+  useEffect(() => () => window.clearTimeout(bigWinTimerRef.current), []);
+
   async function playOddEven() {
     setPlaying(true); setGameError("");
     try { const next = await readJson<GameResult>(await fetch("/api/game", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ choice }) })); setResult(next); setProfile(next); }
@@ -177,6 +223,7 @@ export function Arcade() {
   async function spin() {
     playTone(260, .08, 0, "square", .025); playTone(390, .1, .07, "square", .025);
     luckyCountRef.current = 0;
+    window.clearTimeout(bigWinTimerRef.current); setBigWin(null);
     setPlaying(true); setStoppedReels(0); setLuckyLandings({}); setLuckyImpact({ token: 0, level: 0 }); setLuckyCallouts([]); setSuspenseLevel(0); setGameError(""); setSlotsResult(null);
     const startedAt = Date.now();
     let targetGrid: SlotGrid | null = null;
@@ -205,21 +252,27 @@ export function Arcade() {
             additions[cellKey] = luckyNumber;
             playLuckyHit(luckyNumber);
           });
-          const callouts = landedLuckies.map((_, luckyIndex) => {
+          // A single Lucky only glows on its tile. Shouted callouts and the board flash start at the second.
+          const machine = machineRef.current?.getBoundingClientRect();
+          const callouts = landedLuckies.flatMap((_, luckyIndex) => {
             const level = luckyCountRef.current + luckyIndex + 1;
-            return { id: ++luckyCalloutIdRef.current, message: getLuckyCallout(level), x: 14 + Math.random() * 72, y: 12 + Math.random() * 62, rotation: -12 + Math.random() * 24, level };
+            if (level < 2) return [];
+            const x = machine ? machine.left + machine.width * (.2 + Math.random() * .6) : window.innerWidth / 2;
+            const y = machine ? machine.top + machine.height * (.22 + Math.random() * .56) : window.innerHeight / 2;
+            return [{ id: ++luckyCalloutIdRef.current, message: getLuckyCallout(level), x, y, rotation: -12 + Math.random() * 24, level }];
           });
           luckyCountRef.current += landedLuckies.length;
           setLuckyLandings((current) => ({ ...current, ...additions }));
-          setLuckyCallouts((current) => [...current, ...callouts]);
-          setLuckyImpact((current) => ({ token: current.token + 1, level: luckyCountRef.current }));
+          if (callouts.length) setLuckyCallouts((current) => [...current, ...callouts]);
+          if (luckyCountRef.current >= 2) setLuckyImpact((current) => ({ token: current.token + 1, level: luckyCountRef.current }));
         }
         setStoppedReels(lockedReels);
         setGrid((current) => current.map((row, rowIndex) => row.map((symbol, reelIndex) =>
           reelIndex <= reel ? next.grid[rowIndex][reelIndex] : symbol
         )) as SlotGrid);
-        if (reel < 4 && luckyCountRef.current > 0) {
-          const suspenseDelay = luckyCountRef.current >= 2 ? 1700 : 350;
+        // Two or more Luckies hold each later reel back for suspense; a lone Lucky only gets a short hit-stop.
+        if (reel < 4 && (luckyCountRef.current >= 2 || landedLuckies.length)) {
+          const suspenseDelay = luckyCountRef.current >= 2 ? 1100 : 180;
           setSuspenseLevel(luckyCountRef.current);
           if (luckyCountRef.current >= 2) playSuspenseSound(luckyCountRef.current, suspenseDelay);
           await new Promise((resolve) => window.setTimeout(resolve, suspenseDelay));
@@ -227,6 +280,14 @@ export function Arcade() {
         }
       }
       setGrid(next.grid); setSlotsResult(next); setProfile(next); playResultSound(next);
+      const tier = winTier(next.payout, next.bet);
+      const big = BIG_WIN_TIERS.find((entry) => entry.tier === tier);
+      if (big) {
+        const subtitle = next.luckyBonus ? `${next.luckyBonus.tier} · ${next.luckyBonus.count} LUCKIES` : `${Math.round(next.payout / next.bet)}× YOUR BET`;
+        setLuckyCallouts([]);
+        setBigWin({ token: Date.now(), tier: big.tier, title: big.title, payout: next.payout, duration: big.duration, bubbles: big.bubbles, subtitle });
+        bigWinTimerRef.current = window.setTimeout(() => setBigWin(null), big.duration);
+      }
     } catch (error) { setGameError(error instanceof Error ? error.message : "The reels got stuck"); }
     finally { window.clearInterval(ticker); setStoppedReels(5); setLuckyLandings({}); setPlaying(false); }
   }
@@ -247,11 +308,19 @@ export function Arcade() {
     catch (error) { setTestFundsMessage(error instanceof Error ? error.message : "Could not add test funds"); }
   }
   const canPlay = !!profile && profile.balance >= (game === "slots" ? bet : 10);
+  // Tiles that made the last win. Others dim only when the spin paid back at least the bet.
+  const slotsTier = slotsResult ? winTier(slotsResult.payout, slotsResult.bet) : "none";
+  const winningCells = new Set<string>();
+  if (slotsResult && !playing) {
+    slotsResult.wins.forEach((win) => win.rows.slice(0, win.count).forEach((row, reel) => winningCells.add(`${row}-${reel}`)));
+    if (slotsResult.luckyBonus) slotsResult.grid.forEach((row, rowIndex) => row.forEach((symbol, reel) => { if (symbol === "LUCKY") winningCells.add(`${rowIndex}-${reel}`); }));
+  }
+  const dimLosers = slotsTier !== "small" && slotsTier !== "none";
 
   return <main className="site-shell">
     <div className="ambient" aria-hidden="true"><i /><i /><i /><i /><i /></div>
     <Jukebox />
-    {luckyCallouts.map((callout) => <div className={`lucky-float-callout lucky-float-level-${Math.min(callout.level, 5)}`} key={callout.id} style={{ left: `${callout.x}%`, top: `${callout.y}%`, "--callout-rotation": `${callout.rotation}deg` } as React.CSSProperties} aria-hidden="true">{callout.message}</div>)}
+    {luckyCallouts.map((callout) => <div className={`lucky-float-callout lucky-float-level-${Math.min(callout.level, 5)}`} key={callout.id} style={{ left: `${callout.x}px`, top: `${callout.y}px`, "--callout-rotation": `${callout.rotation}deg` } as React.CSSProperties} aria-hidden="true">{callout.message}</div>)}
     <button className={`bonus-bubble ${bonusState}`} type="button" onClick={() => void claimBonus()} disabled={bonusState !== "idle"} aria-label="Collect 30 bonus Suds"><span>{bonusState === "claiming" ? "…" : bonusState === "claimed" ? "✓" : "+30"}</span><small>{bonusMessage || "Suds"}</small></button>
     <header className="nav-shell"><a className="brand" href="#top" aria-label="BFNRY home"><span className="brand-mark"><b /></span><span><strong>BFNRY</strong><small>Whimsy online</small></span></a><nav aria-label="Primary navigation"><a className="active" href="#play">Play</a><Link href="/pulse">Pulse</Link><a href="#about">About</a></nav></header><aside className="status-dock"><div className="player-pill" aria-live="polite"><i /><span>{loading ? "Connecting…" : profile?.displayName ?? "Offline"}</span><strong>{profile ? `${profile.balance} Suds` : "—"}</strong><div className="session-stats"><small>{profile && sessionStartBalance !== null ? `${profile.balance - sessionStartBalance >= 0 ? "+" : ""}${profile.balance - sessionStartBalance} session` : "Session —"}</small><small>{`${Math.floor(sessionSeconds / 60)}:${String(sessionSeconds % 60).padStart(2, "0")}`}</small></div>{process.env.NODE_ENV === "development" && <button className="test-funds-toggle" type="button" onClick={() => setTestFundsOpen((open) => !open)}>Test funds</button>}{profile && <AccountControl me={account} />}</div>{testFundsOpen && <form className="test-funds-panel" onSubmit={(event) => void addTestFunds(event)}><label htmlFor="test-funds">Add testing Suds</label><div><input id="test-funds" type="number" min="1" max="1000000" step="1" value={testFundsAmount} onChange={(event) => setTestFundsAmount(event.target.value)} /><button type="submit">Add</button></div><p aria-live="polite">{testFundsMessage}</p></form>}</aside>
     <section className="hero" id="top"><div className="hero-orbit" aria-hidden="true"><span /><span /><span /></div><p className="overline">Buffoonery Inc. Presents</p><h1>buffoonery,<br /><em>on the web</em></h1><p className="hero-copy">Magnus&apos; little haven for all buffoons to enjoy.</p><a className="hero-action" href="#play"><span>Enter the arcade</span><b>↓</b></a></section>
@@ -262,15 +331,21 @@ export function Arcade() {
 
       {game === "slots" ? <div className="game-stage slot-stage">
         <div className="stage-head"><span>{PAYLINES.length} ways to make a splash</span><span>{suspenseLevel >= 2 ? "Hold your breath…" : slotsResult ? `${slotsResult.wins.length} line${slotsResult.wins.length === 1 ? "" : "s"} hit` : "Ready"}</span></div>
-        <div className={`slot-machine ${playing ? "spinning" : ""} ${suspenseLevel >= 2 ? "lucky-suspense" : ""}`} aria-label="Three row by five reel slot result">
-          <div className="slot-grid">{grid.map((row, rowIndex) => row.map((symbol, reelIndex) => { const cellKey = `${rowIndex}-${reelIndex}`; const luckyNumber = luckyLandings[cellKey]; return <div className={`slot-cell ${symbol === "LUCKY" ? "lucky" : ""} ${luckyNumber ? `lucky-landed lucky-level-${Math.min(luckyNumber, 5)}` : ""} ${playing && reelIndex >= stoppedReels ? "reel-spinning" : "reel-stopped"}`} key={cellKey}><span className="slot-art"><img src={`/slots/${symbol}.png${symbol === "LUCKY" ? "?v=4" : ""}`} alt={playing && reelIndex >= stoppedReels ? "Spinning reel" : symbol} /></span>{luckyNumber && <i className="lucky-starfield" aria-hidden="true" />}</div>; }))}</div>
+        <div ref={machineRef} className={`slot-machine ${playing ? "spinning" : ""} ${suspenseLevel >= 2 ? "lucky-suspense" : ""}`} aria-label="Three row by five reel slot result">
+          <div className="slot-grid">{grid.map((row, rowIndex) => row.map((symbol, reelIndex) => { const cellKey = `${rowIndex}-${reelIndex}`; const luckyNumber = luckyLandings[cellKey]; return <div className={`slot-cell ${symbol === "LUCKY" ? "lucky" : ""} ${luckyNumber ? `lucky-landed lucky-level-${Math.min(luckyNumber, 5)}` : ""} ${playing && reelIndex >= stoppedReels ? "reel-spinning" : "reel-stopped"} ${winningCells.size ? winningCells.has(cellKey) ? "win-cell" : dimLosers ? "dim-cell" : "" : ""}`} key={cellKey}><span className="slot-art"><img src={`/slots/${symbol}.png${symbol === "LUCKY" ? "?v=4" : ""}`} alt={playing && reelIndex >= stoppedReels ? "Spinning reel" : symbol} /></span>{luckyNumber && <i className="lucky-starfield" aria-hidden="true" />}</div>; }))}</div>
           {luckyImpact.level > 0 && <div className={`lucky-screen-hit lucky-screen-level-${Math.min(luckyImpact.level, 5)}`} key={luckyImpact.token} aria-hidden="true" />}
           {suspenseLevel >= 2 && <div className="suspense-vignette" aria-hidden="true"><span>{suspenseLevel} LUCKIES…</span></div>}
           {slotsResult?.wins.length ? <PaylineCanvas wins={slotsResult.wins} /> : null}
+          {bigWin && <button type="button" className={`big-win big-win-${bigWin.tier}`} key={bigWin.token} onClick={() => { window.clearTimeout(bigWinTimerRef.current); setBigWin(null); }} aria-label={`${bigWin.title} ${bigWin.payout} Suds. Close`}>
+            <span className="big-win-bubbles" aria-hidden="true">{Array.from({ length: bigWin.bubbles }, (_, i) => { const size = 10 + (i * 7) % 26; return <i key={i} style={{ left: `${(i * 37) % 100}%`, width: size, height: size, animationDelay: `${((i * .17) % 1.5).toFixed(2)}s` }} />; })}</span>
+            <b>{bigWin.title}</b>
+            <strong><CountUp value={bigWin.payout} duration={bigWin.duration * .55} /> <small>SUDS</small></strong>
+            <span>{bigWin.subtitle}</span>
+          </button>}
         </div>
         <div className="bet-bar"><span>BET</span><button type="button" onClick={() => { setBet((current) => Math.max(5, current - 5)); playTone(360, .06, 0, "sine", .035); }} disabled={bet <= 5} aria-label="Decrease bet">−</button><strong>{bet} <small>Suds</small></strong><button type="button" onClick={() => { setBet((current) => Math.min(100, current + 5)); playTone(520, .06, 0, "sine", .035); }} disabled={bet >= 100} aria-label="Increase bet">+</button></div>
         <button className="roll slot-spin" type="button" onClick={() => void spin()} disabled={playing || !canPlay}><span>{playing ? "Spinning…" : `Spin for ${bet} Suds`}</span><b>›</b></button>
-        {slotsResult && <div className={`slot-summary ${slotsResult.payout ? "won" : "lost"} ${slotsResult.luckyBonus ? "lucky-win" : ""}`} aria-live="polite">{slotsResult.luckyBonus && <div className="lucky-bonus"><small>{slotsResult.luckyBonus.count} LUCKIES</small><strong>{slotsResult.luckyBonus.tier}!</strong><span>{slotsResult.luckyBonus.multiplier}× BET · +{slotsResult.luckyBonus.payout} SUDS</span></div>}<div><small>{slotsResult.payout ? "TOTAL WIN" : "NO LINE WIN"}</small><strong>{slotsResult.payout ? `${slotsResult.payout} Suds` : "Try again"}</strong><span>{slotsResult.delta >= 0 ? "+" : ""}{slotsResult.delta} net · {slotsResult.balance} remaining</span></div>{slotsResult.wins.length > 0 && <div className="win-list">{slotsResult.wins.map((win, i) => <div className="win-chip" style={{ "--line-color": LINE_COLORS[i % LINE_COLORS.length] } as React.CSSProperties} key={win.line}><b>LINE {win.line}</b><span>{win.symbol} × {win.count}</span><strong>{win.multiplier}×</strong><em>+{win.payout}</em></div>)}</div>}</div>}
+        {slotsResult && <div className={`slot-summary ${slotsResult.payout ? "won" : "lost"} ${slotsResult.luckyBonus ? "lucky-win" : ""} tier-${slotsTier}`} aria-live="polite">{slotsResult.luckyBonus && <div className="lucky-bonus"><small>{slotsResult.luckyBonus.count} LUCKIES</small><strong>{slotsResult.luckyBonus.tier}!</strong><span>{slotsResult.luckyBonus.multiplier}× BET · +{slotsResult.luckyBonus.payout} SUDS</span></div>}<div className="slot-total"><small>{slotsTier === "none" ? "NO LINE WIN" : slotsTier === "small" ? "SMALL SPLASH" : slotsTier === "win" ? "TOTAL WIN" : BIG_WIN_TIERS.find((entry) => entry.tier === slotsTier)?.title}</small><strong>{slotsResult.payout ? <><span aria-hidden="true"><CountUp value={slotsResult.payout} duration={slotsTier === "small" || slotsTier === "win" ? 450 : 1600} /> Suds</span><span className="sr-only">{slotsResult.payout} Suds</span></> : "Try again"}</strong><span>{slotsResult.delta >= 0 ? "+" : ""}{slotsResult.delta} net · {slotsResult.balance} remaining</span></div>{slotsResult.wins.length > 0 && <div className="win-list">{slotsResult.wins.map((win, i) => <div className="win-chip" style={{ "--line-color": LINE_COLORS[i % LINE_COLORS.length] } as React.CSSProperties} key={win.line}><b>LINE {win.line}</b><span>{win.symbol} × {win.count}</span><strong>{win.multiplier}×</strong><em>+{win.payout}</em></div>)}</div>}</div>}
         {!slotsResult && <p className="pay-hint">Each winning line has its own multiplier and payout.</p>}
         {profile && profile.balance < bet && <p className="message error">Lower your bet or collect more Suds.</p>}
         {gameError && <p className="message error" role="alert">{gameError}</p>}

@@ -140,11 +140,27 @@ test("Lucky landings pause later reels and two Luckies add suspense", async () =
     readFile(new URL("../app/Arcade.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/slots/slots.css", import.meta.url), "utf8"),
   ]);
-  assert.match(arcade, /luckyCountRef\.current >= 2 \? 1700 : 350/);
+  assert.match(arcade, /luckyCountRef\.current >= 2 \? 1100 : 180/);
   assert.match(arcade, /playSuspenseSound\(luckyCountRef\.current, suspenseDelay\)/);
   assert.match(arcade, /await new Promise\(\(resolve\) => window\.setTimeout\(resolve, suspenseDelay\)\)/);
   assert.match(arcade, /Hold your breath…/);
   assert.match(css, /@keyframes suspense-machine-pulse/);
+});
+
+test("big wins get tiered celebrations and small wins stay quiet", async () => {
+  const [arcade, css] = await Promise.all([
+    readFile(new URL("../app/Arcade.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/slots/slots.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(arcade, /tier: "buffoon", atLeast: 75/);
+  assert.match(arcade, /tier: "mega", atLeast: 25/);
+  assert.match(arcade, /tier: "big", atLeast: 10/);
+  assert.match(arcade, /return payout < bet \? "small" : "win";/);
+  assert.match(arcade, /className=\{`big-win big-win-\$\{bigWin\.tier\}`\}/);
+  assert.match(arcade, /<CountUp value=\{bigWin\.payout\}/);
+  assert.match(css, /\.slot-cell\.win-cell\{/);
+  assert.match(css, /\.slot-cell\.dim-cell\{/);
+  assert.match(css, /@keyframes big-win-bubble/);
 });
 
 test("Lucky art is enlarged and each landing gets a varied floating message", async () => {
@@ -152,8 +168,10 @@ test("Lucky art is enlarged and each landing gets a varied floating message", as
     readFile(new URL("../app/Arcade.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/slots/slots.css", import.meta.url), "utf8"),
   ]);
-  assert.match(arcade, /14 \+ Math\.random\(\) \* 72/);
+  assert.match(arcade, /machine\.width \* \(\.2 \+ Math\.random\(\) \* \.6\)/);
   assert.match(arcade, /getLuckyCallout\(level\)/);
+  assert.match(arcade, /if \(level < 2\) return \[\];/);
+  assert.match(css, /\.lucky-float-callout\{position:fixed;z-index:25;/);
   assert.match(css, /\.slot-cell\.lucky img\{[^}]*transform:scale\(1\.08\)/);
   assert.match(css, /@keyframes lucky-callout-float/);
 });
