@@ -15,7 +15,7 @@ const START_GRID: SlotGrid = [["DISC", "K", "Q", "NOTE", "10"], ["Q", "J", "10",
 const LINE_COLORS = ["#ffe06f", "#ff8fa7", "#80f0dd", "#9db7ff", "#f7a9ff"];
 const NEW_ART: SlotSymbol[] = ["DISC", "NOTE", "SCATTER"];
 // Bump a symbol's ?v= number when its picture is replaced, so browsers fetch the new one.
-const symbolSrc = (symbol: SlotSymbol) => NEW_ART.includes(symbol) ? `/slots/${symbol}.webp${symbol === "NOTE" ? "?v=2" : ""}` :`/slots/${symbol}.png${symbol === "LUCKY" ? "?v=4" : ""}`;
+const symbolSrc = (symbol: SlotSymbol) => NEW_ART.includes(symbol) ? `/slots/${symbol}.webp${symbol === "NOTE" ? "?v=3" : ""}` :`/slots/${symbol}.png${symbol === "LUCKY" ? "?v=4" : ""}`;
 const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 // How a result is celebrated. "small" pays back less than the bet, so it stays quiet.
