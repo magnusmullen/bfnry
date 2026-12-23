@@ -124,3 +124,39 @@ test("each admin gets ten resets an hour", async () => {
   for (let count = 0; count < 11; count++) statuses.push((await reset(cookies.OtherBoss, "filler1")).status);
   assert.deepEqual(statuses, [...Array(10).fill(200), 429]);
 });
+
+const changePassword = (cookie, password, newPassword) => call("/api/auth", { cookie, body: { action: "change-password", password, newPassword } });
+const NEW_PASSWORD = "new bubble bath";
+
+test("changing a password needs a session, the current password and a valid new one", async () => {
+  cookies.Changer = (await call("/api/auth", { body: { action: "signup", username: "Changer", password: OLD_PASSWORD } })).cookie;
+  assert.equal((await changePassword(undefined, OLD_PASSWORD, NEW_PASSWORD)).status, 401);
+  assert.equal((await changePassword(cookies.Changer, "wrong guess", NEW_PASSWORD)).status, 403);
+  for (const password of ["short", "x".repeat(129), OLD_PASSWORD, undefined]) assert.equal((await changePassword(cookies.Changer, OLD_PASSWORD, password)).status, 400);
+  assert.equal(await signedInAs(cookies.Changer), "Changer");
+  assert.equal((await logIn("Changer", OLD_PASSWORD)).status, 200);
+});
+
+test("changing a password keeps this browser signed in and signs out the rest", async () => {
+  for (const username of ["Changer", "Boss"]) {
+    const other = (await logIn(username, OLD_PASSWORD)).cookie;
+    const response = await changePassword(cookies[username], OLD_PASSWORD, NEW_PASSWORD);
+    assert.equal(response.status, 200, response.text);
+    assert.deepEqual(response.json, { ok: true });
+    assert.equal(await signedInAs(response.cookie), username);
+    assert.equal(await signedInAs(other), null);
+    assert.equal(await signedInAs(cookies[username]), null);
+    assert.equal((await logIn(username, OLD_PASSWORD)).status, 401);
+    assert.equal((await logIn(username, NEW_PASSWORD)).status, 200);
+    cookies[username] = response.cookie;
+  }
+  assert.equal(await signedInAs(cookies.OtherBoss), "OtherBoss");
+});
+
+test("wrong current passwords are limited", async () => {
+  await db.prepare("DELETE FROM auth_attempts").run();
+  const statuses = [];
+  for (let count = 0; count < 9; count++) statuses.push((await changePassword(cookies.Changer, "wrong guess", OLD_PASSWORD)).status);
+  assert.deepEqual(statuses, [...Array(8).fill(403), 429]);
+  assert.equal((await changePassword(cookies.Changer, NEW_PASSWORD, OLD_PASSWORD)).status, 429);
+});

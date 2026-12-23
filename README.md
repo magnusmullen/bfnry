@@ -32,8 +32,8 @@ site. Keep it current when you change how something works.
 
 **Accounts** need only a username and password, no email. Signing up moves the
 guest's Suds and game history to the account. Only an admin can reset a
-forgotten password. Profiles have a picture, a bio, Suds, win streaks and biggest
-wins.
+forgotten password, but anyone can change their own from their profile. Profiles
+have a picture, a bio, Suds, win streaks and biggest wins.
 
 **Posts and comments** are text, a drawing or a photo; drawings and photos can
 have a caption. Guests can read but not post. Each person gets one reaction per
@@ -116,12 +116,14 @@ A much busier site should move them to R2.
   Cloudflare Workers allows.
 - Sessions last 90 days. The browser holds a random token in an HttpOnly cookie,
   and the database stores only its hash.
-- Logins, sign-ups, password resets, posts and comments are rate limited.
+- Logins, sign-ups, password changes and resets, posts and comments are rate limited.
 - An admin's password reset (`app/api/admin/accounts/route.ts`) sets a random
   password, shows it to the admin once and signs the account out everywhere. Only
   its hash is saved; never log it. Each admin gets 10 resets an hour.
-- Admins' own passwords can't be reset on the site, not even by themselves, so a
-  stolen admin session can't take over or lock out an admin.
+- Changing your own password (`change-password` in `app/api/auth/route.ts`) needs
+  the current one, and signs out every other browser. Admins can do this too, but
+  their passwords can't be reset, so a stolen admin session can't take over or
+  lock out an admin.
 - Admin routes call `requireAdmin` and list the columns they return. Never send
   password hashes, session tokens or player keys to the browser.
 
@@ -174,8 +176,9 @@ prices and timings are constants at the top of `app/garden/engine.ts`.
 
 ## Known gaps
 
-- No account deletion, and no way to change your own password. After an admin's
-  reset, the password the admin saw stays in use.
+- No account deletion.
+- After an admin's reset, nothing makes the person change the password the admin
+  saw.
 - An admin who forgets their password can't get back in through the site.
 - No button to remove someone's admin access.
 - A banned person can sign up again under another username.
