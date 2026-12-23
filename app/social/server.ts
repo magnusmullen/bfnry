@@ -25,6 +25,21 @@ export async function requireAccount(request: Request): Promise<Account> {
   return account;
 }
 
+export async function requireAdmin(request: Request): Promise<Account> {
+  const account = await requireAccount(request);
+  if (!account.admin) throw new Problem("Admins only.", 403);
+  return account;
+}
+
+/** Limits logins, sign-ups and password resets. Attempts are kept for an hour, so that's the longest window. */
+export async function limitAttempts(key: string, max: number, minutes: number) {
+  const now = Date.now();
+  await env.DB.prepare("DELETE FROM auth_attempts WHERE created_at < ?").bind(now - 3_600_000).run();
+  const recent = await env.DB.prepare("SELECT COUNT(*) AS total FROM auth_attempts WHERE attempt_key = ? AND created_at > ?").bind(key, now - minutes * 60_000).first<{ total: number }>();
+  if ((recent?.total ?? 0) >= max) throw new Problem("Too many tries. Take a breather and come back soon.", 429);
+}
+export const noteAttempt = (key: string) => env.DB.prepare("INSERT INTO auth_attempts (attempt_key, created_at) VALUES (?, ?)").bind(key, Date.now()).run();
+
 export async function readForm(request: Request): Promise<FormData> {
   if (Number(request.headers.get("content-length") ?? 0) > IMAGE_BYTES + 100_000) throw new Problem("That picture is too big.", 413);
   try { return await request.formData(); } catch { throw new Problem("That didn’t come through properly."); }

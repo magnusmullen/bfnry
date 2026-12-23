@@ -2,18 +2,10 @@ import { env } from "cloudflare:workers";
 import { endSession, getAccount, getPlayerIdentity, startSession } from "../../player";
 import { checkPassword, DUMMY_HASH, hashPassword, sha256 } from "../../social/password";
 import { passwordProblem, usernameProblem } from "../../social/rules";
-import { handle, Problem } from "../../social/server";
+import { handle, limitAttempts, noteAttempt, Problem } from "../../social/server";
 
 // Everything a guest has earned moves to their new account.
 const PLAYER_TABLES = ["game_results", "bonus_claims", "promo_claims", "promo_code_claims", "slot_results", "slot_bonus_rounds", "blackjack_sessions", "game_stats", "garden_players", "garden_plants"];
-
-async function limitAttempts(key: string, max: number, minutes: number) {
-  const now = Date.now();
-  await env.DB.prepare("DELETE FROM auth_attempts WHERE created_at < ?").bind(now - 3_600_000).run();
-  const recent = await env.DB.prepare("SELECT COUNT(*) AS total FROM auth_attempts WHERE attempt_key = ? AND created_at > ?").bind(key, now - minutes * 60_000).first<{ total: number }>();
-  if ((recent?.total ?? 0) >= max) throw new Problem("Too many tries. Take a breather and come back soon.", 429);
-}
-const noteAttempt = (key: string) => env.DB.prepare("INSERT INTO auth_attempts (attempt_key, created_at) VALUES (?, ?)").bind(key, Date.now()).run();
 
 export async function POST(request: Request) {
   return handle(async () => {

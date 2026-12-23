@@ -11,6 +11,12 @@ async function derive(password: string, salt: Uint8Array<ArrayBuffer>, rounds: n
 export const randomHex = (size: number) => toHex(crypto.getRandomValues(new Uint8Array(size)));
 export const sha256 = async (text: string) => toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))));
 
+// 32 letters and digits, so each random byte picks one evenly. No l, o, 0 or 1, which are easy to misread.
+const READABLE = "abcdefghijkmnpqrstuvwxyz23456789";
+/** 16 random characters (80 bits), such as "k7fm-2xqa-9hdp-wt4e". */
+export const temporaryPassword = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => READABLE[byte % 32]).join("").replace(/.{4}(?=.)/g, "$&-");
+
 export async function hashPassword(password: string) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   return `${ROUNDS}:${toHex(salt)}:${toHex(await derive(password, salt, ROUNDS))}`;
