@@ -143,6 +143,17 @@ prices and timings are constants at the top of `app/garden/engine.ts`.
   random `rev`, so two taps at once can't water or collect twice.
 - Unlike the other games, the garden doesn't call `recordRound`.
 
+## Slots controls
+
+- **Space** or the big button spins, and pressing again while the reels turn (or
+  tapping the reels) stops them early. The server has already decided the
+  result, so stopping only skips the wait.
+- Space is left alone while typing, on a focused button, in a dialog, or when the
+  machine is off screen.
+- Quick bets are `BET_PRESETS` in `app/slots/SlotMachine.tsx`. **Max** is the most
+  the balance covers, up to `MAX_BET`.
+- Winning lines are drawn in turn, then shown one at a time with their amounts.
+
 ## Adding a game
 
 1. Put the rules in `app/<game>/engine.ts` and decide results on the server, in
