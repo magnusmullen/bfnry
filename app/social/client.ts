@@ -6,6 +6,7 @@ export type Entry = { id: number; kind: Kind; body: string; image: string | null
 export type Post = Entry & { comments: number; reactions: Record<Reaction, number>; mine: Reaction | null };
 export type GameStats = { game: string; plays: number; wins: number; streak: number; bestStreak: number; biggestWin: number };
 export type PublicProfile = Person & { bio: string; canBan: boolean; joined: number; balance: number; posts: number; stats: GameStats[] };
+export type AdminAccount = Person & { joined: number; balance: number; banned: boolean; admin: boolean };
 
 export const GAME_NAMES: Record<string, string> = { slots: "Suds & Symbols", blackjack: "Blackjack", odd: "Odd or Even", garden: "Bubble Garden" };
 export const imageUrl = (id: string) => `/api/images/${id}`;

@@ -8,6 +8,7 @@ export const POST_LIMIT = 500;
 export const COMMENT_LIMIT = 300;
 export const BIO_LIMIT = 160;
 export const PASSWORD_MIN = 8;
+export const ACCOUNTS_PER_PAGE = 20;
 export const IMAGE_BYTES = 900_000; // D1 rows top out at 2 MB.
 
 const RESERVED = new Set(["admin", "administrator", "bfnry", "moderator", "mod", "system"]);

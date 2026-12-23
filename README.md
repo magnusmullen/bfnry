@@ -31,8 +31,9 @@ site. Keep it current when you change how something works.
 100 Suds.
 
 **Accounts** need only a username and password, no email. Signing up moves the
-guest's Suds and game history to the account. Forgotten passwords can't be
-reset. Profiles have a picture, a bio, Suds, win streaks and biggest wins.
+guest's Suds and game history to the account. Only an admin can reset a
+forgotten password. Profiles have a picture, a bio, Suds, win streaks and biggest
+wins.
 
 **Posts and comments** are text, a drawing or a photo; drawings and photos can
 have a caption. Guests can read but not post. Each person gets one reaction per
@@ -40,7 +41,8 @@ post: cheeky, sneaky, freaky or creepy. Hovering over someone's picture fades in
 short profile, and clicking it opens the full one.
 
 **Admins** can delete any post or comment, and ban or unban accounts. Bans hide
-everything the account posted and can be undone.
+everything the account posted and can be undone. From their own profile, admins
+can also open **Accounts** to search every account and reset passwords.
 
 ## Running it
 
@@ -82,7 +84,7 @@ app/
   api/                One folder per server route
 db/setup.ts           Creates the database tables
 scripts/slots-payback.mjs  Simulates the slots; run it after changing their odds
-tests/                Node's built-in test runner
+tests/                Node's built-in test runner; admin.test.mjs runs the built site
 ```
 
 ### Database
@@ -114,7 +116,14 @@ A much busier site should move them to R2.
   Cloudflare Workers allows.
 - Sessions last 90 days. The browser holds a random token in an HttpOnly cookie,
   and the database stores only its hash.
-- Logins, sign-ups, posts and comments are rate limited.
+- Logins, sign-ups, password resets, posts and comments are rate limited.
+- An admin's password reset (`app/api/admin/accounts/route.ts`) sets a random
+  password, shows it to the admin once and signs the account out everywhere. Only
+  its hash is saved; never log it. Each admin gets 10 resets an hour.
+- Admins' own passwords can't be reset on the site, not even by themselves, so a
+  stolen admin session can't take over or lock out an admin.
+- Admin routes call `requireAdmin` and list the columns they return. Never send
+  password hashes, session tokens or player keys to the browser.
 
 ### Admin code
 
@@ -165,7 +174,9 @@ prices and timings are constants at the top of `app/garden/engine.ts`.
 
 ## Known gaps
 
-- No password reset, password change or account deletion.
+- No account deletion, and no way to change your own password. After an admin's
+  reset, the password the admin saw stays in use.
+- An admin who forgets their password can't get back in through the site.
 - No button to remove someone's admin access.
 - A banned person can sign up again under another username.
 - The jukebox is hidden by `.jukebox{display:none}` in `app/jukebox.css`. To

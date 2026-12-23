@@ -1,10 +1,5 @@
 import { env } from "cloudflare:workers";
-import { handle, Problem, requireAccount } from "../../social/server";
-
-async function requireAdmin(request: Request) {
-  const account = await requireAccount(request);
-  if (!account.admin) throw new Problem("Admins only.", 403);
-}
+import { handle, Problem, requireAdmin } from "../../social/server";
 
 export async function GET(request: Request) {
   return handle(async () => {
