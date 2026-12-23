@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { getLuckyCallout } from "./lucky-callouts";
-import { LINE_SYMBOLS, PAYLINES, PAYTABLE, SCATTER_AWARDS, SYMBOL_NAMES, symbolFromRandom, type BonusRound, type ScatterAward, type SlotGrid, type SlotSymbol, type SlotWin, type SpinMode } from "./engine";
+import { BET_STEP, MAX_BET, MIN_BET, maxBetFor, LINE_SYMBOLS, PAYLINES, PAYTABLE, SCATTER_AWARDS, SYMBOL_NAMES, symbolFromRandom, type BonusRound, type ScatterAward, type SlotGrid, type SlotSymbol, type SlotWin, type SpinMode } from "./engine";
 
 type Profile = { displayName: string; balance: number; demo: boolean };
 type SlotsResult = Profile & { grid: SlotGrid; wins: SlotWin[]; scatter: ScatterAward | null; payout: number; delta: number; bet: number; free: boolean; extraSpins: number; newSticky: string[]; bonus: BonusRound | null };
@@ -10,6 +10,11 @@ type Callout = { id: number; message: string; x: number; y: number; rotation: nu
 type WinTier = "none" | "small" | "win" | "big" | "mega" | "buffoon";
 // One full-machine overlay: a big win, the start of a Bubble Bath, or its final total.
 type Overlay = { token: number; kind: "big-win" | "bonus-intro" | "bonus-outro"; tier: string; title: string; amount: number; label: string; subtitle: string; duration: number; bubbles: number };
+
+const BET_PRESETS = [5, 25, 50];
+// Winning lines are drawn one after another, then shown on their own in a loop.
+const LINE_CYCLE_MS = 1500;
+const lineStepMs = (lines: number) => Math.min(470, 2400 / Math.max(1, lines));
 
 const START_GRID: SlotGrid = [["DISC", "K", "Q", "NOTE", "10"], ["Q", "J", "10", "A", "K"], ["10", "A", "NOTE", "Q", "J"]];
 const LINE_COLORS = ["#ffe06f", "#ff8fa7", "#80f0dd", "#9db7ff", "#f7a9ff"];
@@ -48,15 +53,17 @@ function CountUp({ value, duration }: { value: number; duration: number }) {
   return <>{shown}</>;
 }
 
-function PaylineCanvas({ wins }: { wins: SlotWin[] }) {
+/** Draws every winning line in turn, or only the `active` one while the wins are cycling. */
+function PaylineCanvas({ wins, active }: { wins: SlotWin[]; active: number | null }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
     let frame = 0;
     let startedAt = performance.now();
-    const lineDuration = 380;
-    const lineGap = 90;
+    const lines = wins.map((win, index) => ({ win, index })).filter(({ index }) => active === null || index === active);
+    const lineStep = lineStepMs(lines.length);
+    const lineDuration = lineStep * .8;
 
     const prepareCanvas = () => {
       const rect = canvas.getBoundingClientRect();
@@ -90,18 +97,18 @@ function PaylineCanvas({ wins }: { wins: SlotWin[] }) {
       const { ctx, rect } = prepared;
       ctx.clearRect(0, 0, rect.width, rect.height);
       const elapsed = now - startedAt;
-      wins.forEach((win, index) => {
-        const progress = Math.min(1, Math.max(0, (elapsed - index * (lineDuration + lineGap)) / lineDuration));
+      lines.forEach(({ win, index }, order) => {
+        const progress = Math.min(1, Math.max(0, (elapsed - order * lineStep) / lineDuration));
         drawLine(ctx, rect, win, index, progress);
       });
-      const totalDuration = Math.max(0, (wins.length - 1) * (lineDuration + lineGap) + lineDuration);
+      const totalDuration = Math.max(0, (lines.length - 1) * lineStep + lineDuration);
       if (elapsed < totalDuration) frame = window.requestAnimationFrame(draw);
     };
 
     const resize = () => { window.cancelAnimationFrame(frame); prepared = prepareCanvas(); startedAt = performance.now(); frame = window.requestAnimationFrame(draw); };
     frame = window.requestAnimationFrame(draw); window.addEventListener("resize", resize);
     return () => { window.cancelAnimationFrame(frame); window.removeEventListener("resize", resize); };
-  }, [wins]);
+  }, [wins, active]);
   return <canvas className="payline-canvas" ref={ref} aria-hidden="true" />;
 }
 
@@ -133,9 +140,15 @@ export function SlotMachine({ profile, onProfile }: { profile: Profile | null; o
   const scatterCountRef = useRef(0);
   const overlayDoneRef = useRef<(() => void) | null>(null);
   const mountedRef = useRef(true);
+  const stopRequestedRef = useRef(false);
+  const endPauseRef = useRef<(() => void) | null>(null);
+  const suspenseTonesRef = useRef<OscillatorNode[]>([]);
+  const winListRef = useRef<HTMLDivElement>(null);
   const [grid, setGrid] = useState<SlotGrid>(START_GRID);
   const [bet, setBet] = useState(5);
   const [playing, setPlaying] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [lineCycle, setLineCycle] = useState<{ result: SlotsResult; index: number } | null>(null);
   const [stoppedReels, setStoppedReels] = useState(5);
   const [landings, setLandings] = useState<Record<string, number>>({});
   const [impact, setImpact] = useState({ token: 0, level: 0 });
@@ -168,6 +181,7 @@ export function SlotMachine({ profile, onProfile }: { profile: Profile | null; o
     gain.gain.setValueAtTime(volume, startsAt); gain.gain.exponentialRampToValueAtTime(.0001, startsAt + duration);
     oscillator.connect(gain); gain.connect(context.destination);
     oscillator.start(startsAt); oscillator.stop(startsAt + duration);
+    return oscillator;
   }
 
   function playFanfare(tier: string) {
@@ -197,13 +211,14 @@ export function SlotMachine({ profile, onProfile }: { profile: Profile | null; o
 
   function playSuspenseSound(count: number, duration: number) {
     const beats = Math.max(4, Math.floor(duration / 190));
+    const tones: (OscillatorNode | undefined)[] = [];
     for (let beat = 0; beat < beats; beat++) {
       const delay = beat * duration / beats / 1000;
       const climb = 1 + beat / beats * .42 + (count - 2) * .08;
-      playTone(92 * climb, .12, delay, "sine", .052);
-      playTone(184 * climb, .09, delay + .035, "triangle", .024);
+      tones.push(playTone(92 * climb, .12, delay, "sine", .052), playTone(184 * climb, .09, delay + .035, "triangle", .024));
     }
-    playTone(440 * (1 + count * .08), .18, Math.max(0, duration / 1000 - .16), "sawtooth", .028);
+    tones.push(playTone(440 * (1 + count * .08), .18, Math.max(0, duration / 1000 - .16), "sawtooth", .028));
+    suspenseTonesRef.current = tones.filter((tone) => tone !== undefined);
   }
 
   function shout(message: string, level: number) {
@@ -223,11 +238,28 @@ export function SlotMachine({ profile, onProfile }: { profile: Profile | null; o
     });
   }
 
+  /** Waits between reels. A stop request ends the wait and keeps the later ones very short. */
+  function reelPause(ms: number) {
+    return new Promise<void>((resolve) => {
+      const done = () => { window.clearTimeout(timer); endPauseRef.current = null; resolve(); };
+      const timer = window.setTimeout(done, stopRequestedRef.current ? Math.min(ms, 45) : ms);
+      endPauseRef.current = done;
+    });
+  }
+
+  /** Lands the remaining reels at once. The result is already the server's, so this only skips the wait. */
+  function stopSpin() {
+    if (!playing || stopRequestedRef.current) return;
+    stopRequestedRef.current = true; setStopping(true);
+    suspenseTonesRef.current.forEach((tone) => tone.stop());
+    endPauseRef.current?.();
+  }
+
   /** Spins the reels once (a paid spin, or a free spin of the current Bubble Bath) and animates the result. */
   async function runSpin(free: boolean, sticky: readonly string[]): Promise<SlotsResult | null> {
     playTone(260, .08, 0, "square", .025); playTone(390, .1, .07, "square", .025);
-    scatterCountRef.current = 0;
-    setPlaying(true); setStoppedReels(0); setLandings({}); setImpact({ token: 0, level: 0 }); setCallouts([]); setSuspenseLevel(0); setError(""); setResult(null);
+    scatterCountRef.current = 0; stopRequestedRef.current = false; suspenseTonesRef.current = [];
+    setStopping(false); setPlaying(true); setStoppedReels(0); setLandings({}); setImpact({ token: 0, level: 0 }); setCallouts([]); setSuspenseLevel(0); setError(""); setResult(null);
     const mode: SpinMode = free ? "free" : "base";
     const startedAt = Date.now();
     let target: SlotGrid | null = null;
@@ -249,9 +281,9 @@ export function SlotMachine({ profile, onProfile }: { profile: Profile | null; o
       const next = body;
       target = next.grid;
       const remainingLeadIn = Math.max(0, (free ? 520 : 760) - (Date.now() - startedAt));
-      if (remainingLeadIn) await sleep(remainingLeadIn);
+      if (remainingLeadIn) await reelPause(remainingLeadIn);
       for (let reel = 0; reel < 5; reel++) {
-        await sleep(reel === 0 ? 170 : free ? 200 : 260);
+        await reelPause(reel === 0 ? 170 : free ? 200 : 260);
         lockedReels = reel + 1;
         playTone(170 + reel * 32, .07, 0, "square", .035);
         const newLanding: Record<string, number> = {};
@@ -275,11 +307,11 @@ export function SlotMachine({ profile, onProfile }: { profile: Profile | null; o
           reelIndex <= reel ? next.grid[rowIndex][reelIndex] : symbol
         )) as SlotGrid);
         // Two or more Scatters hold each later reel back for suspense; a lone Scatter only gets a short hit-stop.
-        if (reel < 4 && (scatterCountRef.current >= 2 || landedScatters.length)) {
+        if (reel < 4 && !stopRequestedRef.current && (scatterCountRef.current >= 2 || landedScatters.length)) {
           const suspenseDelay = scatterCountRef.current >= 2 ? 1100 : 180;
           setSuspenseLevel(scatterCountRef.current);
           if (scatterCountRef.current >= 2) playSuspenseSound(scatterCountRef.current, suspenseDelay);
-          await sleep(suspenseDelay);
+          await reelPause(suspenseDelay);
           setSuspenseLevel(0);
         }
       }
@@ -345,19 +377,75 @@ export function SlotMachine({ profile, onProfile }: { profile: Profile | null; o
   const tier = result ? winTier(result.payout, result.bet) : "none";
   // Tiles that made the last win. Others dim only when the spin paid back at least the bet.
   const winningCells = new Set<string>();
-  if (result && !playing) {
+  const activeLine = lineCycle && lineCycle.result === result && !playing && !overlay ? lineCycle.index : null;
+  const activeWin = activeLine === null ? null : result?.wins[activeLine] ?? null;
+  if (activeWin) activeWin.rows.slice(0, activeWin.count).forEach((row, reel) => winningCells.add(`${row}-${reel}`));
+  else if (result && !playing) {
     result.wins.forEach((win) => win.rows.slice(0, win.count).forEach((row, reel) => winningCells.add(`${row}-${reel}`)));
     if (result.scatter) result.grid.forEach((row, rowIndex) => row.forEach((symbol, reel) => { if (symbol === "SCATTER") winningCells.add(`${rowIndex}-${reel}`); }));
   }
   const dimLosers = result?.free ? result.payout > 0 : tier !== "small" && tier !== "none";
   const sticky = bonusRound?.sticky ?? [];
-  const spinLabel = bonusRound ? inBonus ? `Free spin · ${bonusRound.spinsLeft} left` : `Continue Bubble Bath · ${bonusRound.spinsLeft} free spins` : playing ? "Spinning…" : `Spin for ${bet} Suds`;
+  const spinLabel = playing ? stopping ? "Stopping…" : bonusRound ? `Stop · ${bonusRound.spinsLeft} left` : "Stop" : bonusRound ? inBonus ? `Free spin · ${bonusRound.spinsLeft} left` : `Continue Bubble Bath · ${bonusRound.spinsLeft} free spins` : `Spin for ${bet} Suds`;
+  const maxBet = maxBetFor(profile?.balance ?? 0);
+
+  /** The big button and the Space key: close an overlay, stop the reels, or spin. */
+  function primaryAction() {
+    if (overlay) overlayDoneRef.current?.();
+    else if (playing) stopSpin();
+    else if (canSpin) void spin();
+  }
+
+  function chooseBet(next: number, pressed: React.MouseEvent<HTMLButtonElement>) {
+    playTone(next < bet ? 360 : 520, .06, 0, "sine", .035);
+    setBet(next);
+    // After a mouse or touch press, let go of the button so Space spins instead of pressing it again.
+    if (pressed.detail > 0) pressed.currentTarget.blur();
+  }
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== "Space" || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.defaultPrevented) return;
+      // Leave Space alone while typing, on a focused control, in a dialog, or when the reels are off screen.
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("input, textarea, select, button, a, summary, [contenteditable], [role=button]")) return;
+      if (document.querySelector("[role=dialog], dialog[open]")) return;
+      const machine = machineRef.current?.getBoundingClientRect();
+      if (!machine || machine.top + machine.height / 2 < 0 || machine.top + machine.height / 2 > window.innerHeight) return;
+      event.preventDefault();
+      if (!event.repeat) primaryAction();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
+  // Once every line has been drawn, show them one at a time until the next spin.
+  const overlayOpen = !!overlay;
+  useEffect(() => {
+    if (!result?.wins.length || playing || overlayOpen) return;
+    let index = 0;
+    let timer = window.setTimeout(function show() {
+      setLineCycle({ result, index });
+      index = (index + 1) % result.wins.length;
+      if (result.wins.length > 1) timer = window.setTimeout(show, LINE_CYCLE_MS);
+    }, result.wins.length * lineStepMs(result.wins.length) + 400);
+    return () => window.clearTimeout(timer);
+  }, [result, playing, overlayOpen]);
+
+  // Keep the matching entry in view when the list of wins is long enough to scroll.
+  useEffect(() => {
+    const list = winListRef.current;
+    const chip = activeLine === null ? null : list?.children[activeLine];
+    if (!list || !chip) return;
+    const offset = chip.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    if (offset < 0 || offset + chip.clientHeight > list.clientHeight) list.scrollTop += offset;
+  }, [activeLine]);
 
   return <div className={`game-stage slot-stage ${bonusRound ? "in-bonus" : ""}`}>
     {callouts.map((callout) => <div className={`lucky-float-callout lucky-float-level-${Math.min(callout.level, 5)}`} key={callout.id} style={{ left: `${callout.x}px`, top: `${callout.y}px`, "--callout-rotation": `${callout.rotation}deg` } as React.CSSProperties} aria-hidden="true">{callout.message}</div>)}
     <div className="stage-head"><span>{PAYLINES.length} ways to make a splash</span><span className="stage-head-right"><span>{suspenseLevel >= 2 ? "Hold your breath…" : result ? `${result.wins.length} line${result.wins.length === 1 ? "" : "s"} hit` : "Ready"}</span><button type="button" className="paytable-button" onClick={() => setPaytableOpen(true)} aria-label="Open paytable">i</button></span></div>
     {bonusRound && <div className="bonus-banner" aria-live="polite"><b>{bonusRound.tier}</b><span>{bonusRound.spinsLeft} free spin{bonusRound.spinsLeft === 1 ? "" : "s"} left</span><span>{bonusRound.sticky.length} sticky Luck{bonusRound.sticky.length === 1 ? "y" : "ies"}</span><strong>{bonusRound.totalWon} Suds won</strong></div>}
-    <div ref={machineRef} className={`slot-machine ${playing ? "spinning" : ""} ${suspenseLevel >= 2 ? "lucky-suspense" : ""}`} aria-label="Three row by five reel slot result">
+    <div ref={machineRef} className={`slot-machine ${playing ? "spinning" : ""} ${suspenseLevel >= 2 ? "lucky-suspense" : ""}`} aria-label="Three row by five reel slot result" onClick={stopSpin}>
       <div className="slot-grid">{grid.map((row, rowIndex) => row.map((symbol, reelIndex) => {
         const cellKey = `${rowIndex}-${reelIndex}`;
         const landing = landings[cellKey];
@@ -367,7 +455,8 @@ export function SlotMachine({ profile, onProfile }: { profile: Profile | null; o
       }))}</div>
       {impact.level > 0 && <div className={`lucky-screen-hit lucky-screen-level-${Math.min(impact.level, 5)}`} key={impact.token} aria-hidden="true" />}
       {suspenseLevel >= 2 && <div className="suspense-vignette" aria-hidden="true"><span>{suspenseLevel} SCATTERS…</span></div>}
-      {result?.wins.length ? <PaylineCanvas wins={result.wins} /> : null}
+      {result?.wins.length ? <PaylineCanvas wins={result.wins} active={activeLine} /> : null}
+      {activeWin && activeLine !== null && <div className="line-amount" key={activeLine} style={{ left: `${(Math.floor((activeWin.count - 1) / 2) + .5) * 20}%`, top: `${(activeWin.rows[Math.floor((activeWin.count - 1) / 2)] + .8) * 100 / 3}%`, "--line-color": LINE_COLORS[activeLine % LINE_COLORS.length] } as React.CSSProperties} aria-hidden="true"><small>LINE {activeWin.line}</small> +{activeWin.payout}</div>}
       {overlay && <button type="button" className={`big-win big-win-${overlay.tier} ${overlay.kind}`} key={overlay.token} onClick={() => overlayDoneRef.current?.()} aria-label={`${overlay.title} ${overlay.amount} ${overlay.label}. Continue`}>
         <span className="big-win-bubbles" aria-hidden="true">{Array.from({ length: overlay.bubbles }, (_, i) => { const size = 10 + (i * 7) % 26; return <i key={i} style={{ left: `${(i * 37) % 100}%`, width: size, height: size, animationDelay: `${((i * .17) % 1.5).toFixed(2)}s` }} />; })}</span>
         <b>{overlay.title}</b>
@@ -375,10 +464,11 @@ export function SlotMachine({ profile, onProfile }: { profile: Profile | null; o
         <span>{overlay.subtitle}</span>
       </button>}
     </div>
-    <div className="bet-bar"><span>BET</span><button type="button" onClick={() => { setBet((current) => Math.max(5, current - 5)); playTone(360, .06, 0, "sine", .035); }} disabled={bet <= 5 || !!bonusRound} aria-label="Decrease bet">−</button><strong>{bonusRound ? bonusRound.bet : bet} <small>Suds</small></strong><button type="button" onClick={() => { setBet((current) => Math.min(100, current + 5)); playTone(520, .06, 0, "sine", .035); }} disabled={bet >= 100 || !!bonusRound} aria-label="Increase bet">+</button></div>
-    <button className={`roll slot-spin ${bonusRound ? "bonus-spin" : ""}`} type="button" onClick={() => void spin()} disabled={!canSpin}><span>{spinLabel}</span><b>›</b></button>
-    {result && <div className={`slot-summary ${result.payout ? "won" : "lost"} ${result.scatter ? "lucky-win" : ""} tier-${tier}`} aria-live="polite">{result.scatter && <div className="lucky-bonus"><small>{result.scatter.count} SCATTERS</small><strong>{result.free ? `+${result.extraSpins} FREE SPINS!` : `${result.scatter.tier}!`}</strong><span>{result.scatter.multiplier}× BET · +{result.scatter.payout} SUDS</span></div>}<div className="slot-total"><small>{result.free ? "FREE SPIN" : tier === "none" ? "NO LINE WIN" : tier === "small" ? "SMALL SPLASH" : tier === "win" ? "TOTAL WIN" : BIG_WIN_TIERS.find((entry) => entry.tier === tier)?.title}</small><strong>{result.payout ? <><span aria-hidden="true"><CountUp value={result.payout} duration={tier === "small" || tier === "win" ? 450 : 1600} /> Suds</span><span className="sr-only">{result.payout} Suds</span></> : result.free ? "No win" : "Try again"}</strong><span>{result.delta >= 0 ? "+" : ""}{result.delta} net · {result.balance} remaining</span></div>{result.wins.length > 0 && <div className="win-list">{result.wins.map((win, i) => <div className="win-chip" style={{ "--line-color": LINE_COLORS[i % LINE_COLORS.length] } as React.CSSProperties} key={win.line}><b>LINE {win.line}</b><span>{SYMBOL_NAMES[win.symbol]} × {win.count}</span><strong>{win.multiplier}×</strong><em>+{win.payout}</em></div>)}</div>}</div>}
-    {!result && !bonusRound && <p className="pay-hint">Tap <b>i</b> to see what everything pays.</p>}
+    <div className="bet-bar"><span>BET</span><button type="button" onClick={(event) => chooseBet(Math.max(MIN_BET, bet - BET_STEP), event)} disabled={bet <= MIN_BET || !!bonusRound} aria-label="Decrease bet">−</button><strong>{bonusRound ? bonusRound.bet : bet} <small>Suds</small></strong><button type="button" onClick={(event) => chooseBet(Math.min(MAX_BET, bet + BET_STEP), event)} disabled={bet >= MAX_BET || !!bonusRound} aria-label="Increase bet">+</button></div>
+    <div className="bet-presets" role="group" aria-label="Quick bets">{BET_PRESETS.map((preset) => <button type="button" key={preset} onClick={(event) => chooseBet(preset, event)} disabled={preset > maxBet || !!bonusRound} aria-pressed={!bonusRound && bet === preset} aria-label={`Bet ${preset} Suds`}>{preset}</button>)}<button type="button" onClick={(event) => chooseBet(maxBet, event)} disabled={!maxBet || !!bonusRound} aria-pressed={!bonusRound && !!maxBet && bet === maxBet} aria-label={`Bet the most you can: ${maxBet} Suds`}>Max</button></div>
+    <button className={`roll slot-spin ${bonusRound ? "bonus-spin" : ""}`} type="button" onClick={(event) => { primaryAction(); if (event.detail > 0) event.currentTarget.blur(); }} disabled={playing ? stopping : !canSpin}><span>{spinLabel}</span><b>›</b></button>
+    {result && <div className={`slot-summary ${result.payout ? "won" : "lost"} ${result.scatter ? "lucky-win" : ""} tier-${tier}`} aria-live="polite">{result.scatter && <div className="lucky-bonus"><small>{result.scatter.count} SCATTERS</small><strong>{result.free ? `+${result.extraSpins} FREE SPINS!` : `${result.scatter.tier}!`}</strong><span>{result.scatter.multiplier}× BET · +{result.scatter.payout} SUDS</span></div>}<div className="slot-total"><small>{result.free ? "FREE SPIN" : tier === "none" ? "NO LINE WIN" : tier === "small" ? "SMALL SPLASH" : tier === "win" ? "TOTAL WIN" : BIG_WIN_TIERS.find((entry) => entry.tier === tier)?.title}</small><strong>{result.payout ? <><span aria-hidden="true"><CountUp value={result.payout} duration={tier === "small" || tier === "win" ? 450 : 1600} /> Suds</span><span className="sr-only">{result.payout} Suds</span></> : result.free ? "No win" : "Try again"}</strong><span>{result.delta >= 0 ? "+" : ""}{result.delta} net · {result.balance} remaining</span></div>{result.wins.length > 0 && <div className="win-list" ref={winListRef}>{result.wins.map((win, i) => <div className={`win-chip ${i === activeLine ? "active" : ""}`} style={{ "--line-color": LINE_COLORS[i % LINE_COLORS.length] } as React.CSSProperties} key={win.line}><b>LINE {win.line}</b><span>{SYMBOL_NAMES[win.symbol]} × {win.count}</span><strong>{win.multiplier}×</strong><em>+{win.payout}</em></div>)}</div>}</div>}
+    {!result && !bonusRound && <p className="pay-hint">Tap <b>i</b> to see what everything pays.<span className="key-hint"> Press <b>Space</b> to spin, and again to stop.</span></p>}
     {profile && !bonusRound && profile.balance < bet && <p className="message error">Lower your bet or collect more Suds.</p>}
     {error && <p className="message error" role="alert">{error}</p>}
     {paytableOpen && <Paytable bet={bonusRound?.bet ?? bet} onClose={() => setPaytableOpen(false)} />}

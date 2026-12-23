@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { getLuckyCallout, LUCKY_CALLOUTS } from "../app/slots/lucky-callouts.ts";
-import { evaluateScatter, evaluateSlotGrid, LINE_SYMBOLS, MAX_FREE_SPINS, PAYTABLE, playBaseSpin, playFreeSpin, REEL_WEIGHTS, SCATTER_AWARDS, startBonusRound, symbolFromRandom } from "../app/slots/engine.ts";
+import { evaluateScatter, evaluateSlotGrid, LINE_SYMBOLS, MAX_FREE_SPINS, maxBetFor, PAYTABLE, playBaseSpin, playFreeSpin, REEL_WEIGHTS, SCATTER_AWARDS, startBonusRound, symbolFromRandom } from "../app/slots/engine.ts";
 import { hideSecrets, hot3Result, insuranceCost, perfectPairsResult } from "../app/blackjack/engine.ts";
 
 test("blackjack never sends the shoe order or the hole card before the reveal", () => {
@@ -163,8 +163,8 @@ test("free spins are claimed on the server before they pay", async () => {
 
 test("bet controls use explicit mobile-safe buttons and functional updates", async () => {
   const machine = await readFile(machineFile, "utf8");
-  assert.match(machine, /type="button" onClick=\{\(\) => \{ setBet\(\(current\) => Math\.max\(5, current - 5\)\)/);
-  assert.match(machine, /type="button" onClick=\{\(\) => \{ setBet\(\(current\) => Math\.min\(100, current \+ 5\)\)/);
+  assert.match(machine, /chooseBet\(Math\.max\(MIN_BET, bet - BET_STEP\), event\)/);
+  assert.match(machine, /chooseBet\(Math\.min\(MAX_BET, bet \+ BET_STEP\), event\)/);
   assert.match(machine, /new AudioContextClass\(\)/);
 });
 
@@ -255,4 +255,29 @@ test("slot and ambient effects always animate regardless of motion preferences",
   assert.doesNotMatch(machine, /prefers-reduced-motion|reducedMotion/);
   assert.doesNotMatch(slotsCss, /prefers-reduced-motion/);
   assert.doesNotMatch(globalCss, /prefers-reduced-motion/);
+});
+
+test("Max bets the most the balance covers, in steps of 5 up to 100", () => {
+  assert.deepEqual([0, 4, 5, 9, 47, 100, 104, 5000].map(maxBetFor), [0, 0, 5, 5, 45, 100, 100, 100]);
+});
+
+test("a spin can be stopped early without changing its result", async () => {
+  const machine = await readFile(machineFile, "utf8");
+  const stop = machine.slice(machine.indexOf("function stopSpin()"), machine.indexOf("async function runSpin"));
+  assert.match(stop, /if \(!playing \|\| stopRequestedRef\.current\) return/);
+  assert.doesNotMatch(stop, /fetch\(|setGrid|setResult|onProfile/);
+  assert.match(machine, /target = next\.grid/);
+});
+
+test("Space plays the slots without hijacking typing, buttons or dialogs", async () => {
+  const machine = await readFile(machineFile, "utf8");
+  assert.match(machine, /closest\("input, textarea, select, button, a,/);
+  assert.match(machine, /querySelector\("\[role=dialog\], dialog\[open\]"\)/);
+  assert.match(machine, /if \(!event\.repeat\) primaryAction\(\)/);
+});
+
+test("line wins cycle one at a time with their amounts", async () => {
+  const machine = await readFile(machineFile, "utf8");
+  assert.match(machine, /index = \(index \+ 1\) % result\.wins\.length/);
+  assert.match(machine, /className="line-amount"[\s\S]*\+\{activeWin\.payout\}/);
 });

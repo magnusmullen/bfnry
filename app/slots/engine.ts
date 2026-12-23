@@ -138,3 +138,12 @@ export function playFreeSpin(randoms: ArrayLike<number>, round: BonusRound) {
   };
   return { grid, wins, scatter, payout, extraSpins: extra, newSticky, round: next };
 }
+
+export const MIN_BET = 5;
+export const MAX_BET = 100;
+export const BET_STEP = 5;
+
+/** The biggest allowed bet this balance can cover, or 0 if it can't cover the smallest one. */
+export function maxBetFor(balance: number) {
+  return Math.max(0, Math.min(MAX_BET, Math.floor(balance / BET_STEP) * BET_STEP));
+}
