@@ -65,9 +65,35 @@ function EditProfile({ me, onClose }: { me: Me; onClose: () => void }) {
   </Modal>;
 }
 
+function ChangePassword({ me, onClose }: { me: Me; onClose: () => void }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const save = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); setError("");
+    const form = new FormData(event.currentTarget);
+    if (form.get("new") !== form.get("again")) { setError("Those new passwords don’t match."); return; }
+    setBusy(true);
+    try { await postJson("/api/auth", { action: "change-password", password: form.get("current"), newPassword: form.get("new") }); setDone(true); }
+    catch (reason) { setError(errorText(reason)); setBusy(false); }
+  };
+  return <Modal title="Change password" onClose={onClose}>
+    {done ? <div className="new-password"><p role="status">All fresh! Your new password is set, and you’re signed out everywhere but here.</p><button className="aero-button" type="button" onClick={onClose}>Done</button></div>
+      : <form className="aero-form" onSubmit={(event) => void save(event)}>
+        <span className="sr-only" aria-hidden="true"><input name="username" value={me.username} autoComplete="username" readOnly tabIndex={-1} /></span>
+        <label>Current password<input name="current" type="password" required maxLength={128} autoComplete="current-password" /></label>
+        <label>New password<input name="new" type="password" required minLength={PASSWORD_MIN} maxLength={128} autoComplete="new-password" /></label>
+        <label>New password again<input name="again" type="password" required minLength={PASSWORD_MIN} maxLength={128} autoComplete="new-password" /></label>
+        <p className="quiet">You’ll stay signed in here and be signed out everywhere else.</p>
+        <p className="form-error" role="alert">{error}</p>
+        <button className="aero-button" type="submit" disabled={busy}>{busy ? "Saving…" : "Change password"}</button>
+      </form>}
+  </Modal>;
+}
+
 /** The sign-in button, or the signed-in person's picture and profile. */
 export function AccountControl({ me }: { me: Me | null }) {
-  const [open, setOpen] = useState<"auth" | "profile" | "edit" | "accounts" | "moderation" | null>(null);
+  const [open, setOpen] = useState<"auth" | "profile" | "edit" | "password" | "accounts" | "moderation" | null>(null);
   const [error, setError] = useState("");
   const close = () => setOpen(null);
   const logOut = async () => { setError(""); try { await postJson("/api/auth", { action: "logout" }); window.location.reload(); } catch (reason) { setError(errorText(reason)); } };
@@ -75,9 +101,10 @@ export function AccountControl({ me }: { me: Me | null }) {
     {me ? <button className="person-icon" type="button" onClick={() => setOpen("profile")} aria-label="Your profile"><Avatar person={me} size={36} /></button>
       : <button className="sign-in-button" type="button" onClick={() => setOpen("auth")}>Sign in</button>}
     {open === "auth" && <AuthDialog onClose={close} />}
-    {open === "profile" && me && <ProfileDialog person={me} onClose={close}><p className="form-error" role="alert">{error}</p><div className="profile-actions"><button className="aero-button" type="button" onClick={() => setOpen("edit")}>Edit profile</button>{me.admin && <><button className="aero-button soft" type="button" onClick={() => setOpen("accounts")}>Accounts</button><button className="aero-button soft" type="button" onClick={() => setOpen("moderation")}>Banned accounts</button></>}<button className="aero-button soft" type="button" onClick={() => void logOut()}>Log out</button></div></ProfileDialog>}
+    {open === "profile" && me && <ProfileDialog person={me} onClose={close}><p className="form-error" role="alert">{error}</p><div className="profile-actions"><button className="aero-button" type="button" onClick={() => setOpen("edit")}>Edit profile</button><button className="aero-button soft" type="button" onClick={() => setOpen("password")}>Change password</button>{me.admin && <><button className="aero-button soft" type="button" onClick={() => setOpen("accounts")}>Accounts</button><button className="aero-button soft" type="button" onClick={() => setOpen("moderation")}>Banned accounts</button></>}<button className="aero-button soft" type="button" onClick={() => void logOut()}>Log out</button></div></ProfileDialog>}
     {open === "accounts" && me?.admin && <AccountsDialog onClose={close} />}
     {open === "moderation" && <ModerationDialog onClose={close} />}
+    {open === "password" && me && <ChangePassword me={me} onClose={close} />}
     {open === "edit" && me && <EditProfile me={me} onClose={close} />}
   </>;
 }

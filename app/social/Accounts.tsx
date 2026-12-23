@@ -32,7 +32,7 @@ function PasswordResult({ result, onDone }: { result: NewPassword; onDone: () =>
   return <div className="new-password">
     <p role="status">{result.username} has a new password and is signed out everywhere.</p>
     <code>{result.password}</code>
-    <p className="quiet">This is the only time you’ll see it, so copy it before you leave. Send it to {result.username} privately.</p>
+    <p className="quiet">This is the only time you’ll see it, so copy it before you leave. Send it to {result.username} privately. They can change it from their profile.</p>
     <div className="profile-actions"><button className="aero-button" type="button" onClick={() => void copy()}>Copy password</button><button className="aero-button soft" type="button" onClick={onDone}>Done</button></div>
     <p className="quiet" aria-live="polite">{copied}</p>
   </div>;

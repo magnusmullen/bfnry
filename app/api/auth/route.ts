@@ -2,14 +2,14 @@ import { env } from "cloudflare:workers";
 import { endSession, getAccount, getPlayerIdentity, startSession } from "../../player";
 import { checkPassword, DUMMY_HASH, hashPassword, sha256 } from "../../social/password";
 import { passwordProblem, usernameProblem } from "../../social/rules";
-import { handle, limitAttempts, noteAttempt, Problem } from "../../social/server";
+import { handle, limitAttempts, noteAttempt, Problem, requireAccount } from "../../social/server";
 
 // Everything a guest has earned moves to their new account.
 const PLAYER_TABLES = ["game_results", "bonus_claims", "promo_claims", "promo_code_claims", "slot_results", "slot_bonus_rounds", "blackjack_sessions", "game_stats", "garden_players", "garden_plants"];
 
 export async function POST(request: Request) {
   return handle(async () => {
-    const body = await request.json().catch(() => ({})) as { action?: string; username?: unknown; password?: unknown };
+    const body = await request.json().catch(() => ({})) as { action?: string; username?: unknown; password?: unknown; newPassword?: unknown };
     const signedIn = (cookie: string) => Response.json({ ok: true }, { headers: { "Set-Cookie": cookie } });
     if (body.action === "logout") return signedIn(await endSession(request));
 
@@ -56,6 +56,28 @@ export async function POST(request: Request) {
       }
       await noteAttempt(`signup:${visitor}`);
       return signedIn(await startSession(id, request));
+    }
+
+    if (body.action === "change-password") {
+      const { id } = await requireAccount(request);
+      const next = typeof body.newPassword === "string" ? body.newPassword : "";
+      if (!password || password.length > 128) throw new Problem("Enter your current password.");
+      const problem = passwordProblem(next);
+      if (problem) throw new Problem(problem);
+      await limitAttempts(`password:${id}`, 8, 15);
+      const stored = (await env.DB.prepare("SELECT password_hash FROM accounts WHERE id = ?").bind(id).first<{ password_hash: string }>())?.password_hash ?? DUMMY_HASH;
+      if (!await checkPassword(password, stored)) {
+        await noteAttempt(`password:${id}`);
+        throw new Problem("That’s not your current password.", 403);
+      }
+      if (next === password) throw new Problem("That’s already your password. Pick a new one.");
+      // Matching the old hash means this can't undo an admin's reset that lands at the same moment.
+      const [saved] = await env.DB.batch([
+        env.DB.prepare("UPDATE accounts SET password_hash = ? WHERE id = ? AND password_hash = ?").bind(await hashPassword(next), id, stored),
+        env.DB.prepare("DELETE FROM sessions WHERE account_id = ?").bind(id),
+      ]);
+      if (!saved.meta.changes) throw new Problem("Your password was just changed somewhere else. Log in again.", 409);
+      return signedIn(await startSession(id, request)); // Every old session is gone, so this browser gets a fresh one.
     }
 
     throw new Problem("Unknown action.");
