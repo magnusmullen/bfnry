@@ -26,6 +26,7 @@ site. Keep it current when you change how something works.
 | --- | --- | --- |
 | `/` | The arcade: Suds & Symbols (slots), Bubble Garden, Blackjack, Odd or Even | `app/Arcade.tsx` |
 | `/pulse` | The social hub: posts, comments and reactions | `app/social/Pulse.tsx` |
+| `/skins` | The Skin Lab: paint a Minecraft skin in 3D and download it | `app/skins/SkinLab.tsx` |
 
 **Guests** can play right away. They're remembered by a cookie and start with
 100 Suds.
@@ -76,6 +77,7 @@ app/
   slots/, blackjack/  Game rules (engine.ts) and styles
   slots/SlotMachine.tsx  The slot machine, its Bubble Bath free spins and paytable
   garden/             Bubble Garden: rules, prices and timings (engine.ts), the plot UI (Garden.tsx)
+  skins/              Skin Lab: skin format and edits (engine.ts), the 3D view (view3d.ts), the page
   music/playlist.ts   Songs for the jukebox (currently empty)
   social/             Accounts, profiles, the Pulse, drawing pad, moderation
     rules.ts          Limits and checks shared by browser and server
@@ -153,6 +155,26 @@ prices and timings are constants at the top of `app/garden/engine.ts`.
   pouch); owned plots are counted in `garden_players`. Each plant row has a
   random `rev`, so two taps at once can't water or collect twice.
 - Unlike the other games, the garden doesn't call `recordRound`.
+
+## Skin Lab
+
+`/skins` runs entirely in the browser: no server routes, no database, no Suds.
+The skin is saved in `localStorage` (`bfnry-skin`), so it stays on that device.
+
+- `app/skins/engine.ts` knows where Minecraft keeps each body part in the 64×64
+  picture, for classic (4 pixel) and slim (3 pixel) arms. Edits return a new
+  skin, which is what makes undo work.
+- The 3D view is plain WebGL in `view3d.ts`, with no 3D library. `pickTexel` in
+  the engine turns a pointer position back into a square, so its camera math has
+  to match the shader.
+- The flat view's **Select** tool copies, pastes and drags squares, also between
+  body parts. Moved squares remember what they covered until something else
+  changes the skin (`Lifted` in `SkinLab.tsx`).
+- **Just the head** opens a whole skin but only takes its head, both layers.
+- The skin layer is always solid, because the game ignores see-through pixels
+  there. Only the outer layer can be erased to nothing.
+- Keep the "Not an official Minecraft product" line on the page, and don't add
+  Mojang's own skins or art.
 
 ## Slots controls
 

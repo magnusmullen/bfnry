@@ -11,6 +11,7 @@ import "./jukebox.css";
 import "./session.css";
 import "./globals.css";
 import "./social/social.css";
+import "./skins/skins.css";
 
 export async function generateMetadata(): Promise<Metadata> {
   const requestHeaders = await headers();

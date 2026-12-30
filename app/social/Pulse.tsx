@@ -90,7 +90,7 @@ export function Pulse() {
 
   return <main className="site-shell pulse-shell">
     <div className="ambient" aria-hidden="true"><i /><i /><i /><i /><i /></div>
-    <header className="nav-shell"><Link className="brand" href="/" aria-label="BFNRY home"><span className="brand-mark"><b /></span><span><strong>BFNRY</strong><small>Whimsy online</small></span></Link><nav aria-label="Primary navigation"><Link href="/#play">Play</Link><Link className="active" href="/pulse" aria-current="page">Pulse</Link><Link href="/#about">About</Link></nav></header>
+    <header className="nav-shell"><Link className="brand" href="/" aria-label="BFNRY home"><span className="brand-mark"><b /></span><span><strong>BFNRY</strong><small>Whimsy online</small></span></Link><nav aria-label="Primary navigation"><Link href="/#play">Play</Link><Link className="active" href="/pulse" aria-current="page">Pulse</Link><Link href="/skins">Skins</Link><Link href="/#about">About</Link></nav></header>
     <aside className="status-dock"><div className="player-pill"><strong>{account ? `${account.balance.toLocaleString()} Suds` : "—"}</strong>{account && <AccountControl me={me} />}</div></aside>
     <section className="pulse-hero"><h1>the <em>pulse</em></h1><p>What the buffoons are up to.</p></section>
     <div className="feed">
