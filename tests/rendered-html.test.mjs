@@ -21,7 +21,7 @@ test("uses a persistent guest player when no authenticated user is available", a
   assert.doesNotMatch(game, /Sign in required/);
 });
 
-test("homepage offers all four games, the Pulse and account controls", async () => {
+test("homepage offers all four games, the Pulse, the Skin Lab and account controls", async () => {
   const [arcade, pulsePage] = await Promise.all([
     readFile(new URL("app/Arcade.tsx", root), "utf8"),
     readFile(new URL("app/pulse/page.tsx", root), "utf8"),
@@ -35,6 +35,7 @@ test("homepage offers all four games, the Pulse and account controls", async () 
   assert.match(arcade, /type="radio" name="choice" value="odd"/);
   assert.match(arcade, /type="radio" name="choice" value="even"/);
   assert.match(arcade, /<Link href="\/pulse">Pulse<\/Link>/);
+  assert.match(arcade, /<Link href="\/skins">Skins<\/Link>/);
   assert.match(pulsePage, /<Pulse \/>/);
   assert.match(arcade, /<AccountControl me=\{account\} \/>/);
 });
