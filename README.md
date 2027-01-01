@@ -27,6 +27,7 @@ site. Keep it current when you change how something works.
 | `/` | The arcade: Suds & Symbols (slots), Bubble Garden, Blackjack, Odd or Even | `app/Arcade.tsx` |
 | `/pulse` | The social hub: posts, comments and reactions | `app/social/Pulse.tsx` |
 | `/skins` | The Skin Lab: paint a Minecraft skin in 3D and download it | `app/skins/SkinLab.tsx` |
+| `/textures` | The Texture Lab: draw pixel art textures that repeat without seams | `app/textures/TextureLab.tsx` |
 
 **Guests** can play right away. They're remembered by a cookie and start with
 100 Suds.
@@ -78,6 +79,7 @@ app/
   slots/SlotMachine.tsx  The slot machine, its Bubble Bath free spins and paytable
   garden/             Bubble Garden: rules, prices and timings (engine.ts), the plot UI (Garden.tsx)
   skins/              Skin Lab: skin format and edits (engine.ts), the 3D view (view3d.ts), the page
+  textures/           Texture Lab: edits and view math (engine.ts), the canvas (Board.tsx), saving (storage.ts), the page
   music/playlist.ts   Songs for the jukebox (currently empty)
   social/             Accounts, profiles, the Pulse, drawing pad, moderation
     rules.ts          Limits and checks shared by browser and server
@@ -175,6 +177,23 @@ The skin is saved in `localStorage` (`bfnry-skin`), so it stays on that device.
   there. Only the outer layer can be erased to nothing.
 - Keep the "Not an official Minecraft product" line on the page, and don't add
   Mojang's own skins or art.
+
+## Texture Lab
+
+`/textures` also runs entirely in the browser. The texture, layers included, is
+saved in IndexedDB (`bfnry-textures`), because big ones don't fit in
+`localStorage`.
+
+- Textures start at 128×128 and can be any size up to `MAX_SIZE` (512) a side.
+- While **Repeat it** is on, squares past one edge wrap to the opposite edge, for
+  every tool. That's the `wrap` argument all over `app/textures/engine.ts`. To
+  check a seam, select all and drag: the whole layer slides around the edges.
+- Edits return a new texture that shares its untouched layers with the old one.
+  Undo keeps the last 60, each with the selection it had.
+- Painting and filling stay inside the selection if there is one. A box selection is
+  just a rectangle; a magic wand selection also has a `mask` of which squares count.
+- `Board.tsx` measures in real screen pixels and only zooms in the steps in
+  `ZOOMS`, so squares stay sharp and even.
 
 ## Slots controls
 
